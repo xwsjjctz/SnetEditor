@@ -4,6 +4,31 @@ use super::*;
 
 pub(super) async fn manage_project(args: SnetProjectArgs, output: OutputFormat) -> Result<()> {
     match args.command {
+        SnetProjectCommand::Verify {
+            directory,
+            baseline,
+            system_dir,
+        } => {
+            for path in std::iter::once(&directory).chain(baseline.iter()) {
+                anyhow::ensure!(
+                    path.join("ProjectCfg.cfg").is_file(),
+                    "missing ProjectCfg.cfg in {}",
+                    path.display()
+                );
+            }
+            let system =
+                system_dir.or_else(snet_engineering::algorithms::model::default_system_dir);
+            let report = snet_engineering::verification::verify(
+                baseline.as_deref(),
+                &directory,
+                system.as_deref(),
+            )
+            .map_err(anyhow::Error::msg)?;
+            let failed = report["status"] == "fail";
+            diagnostics::emit(Ok(report), output)?;
+            anyhow::ensure!(!failed, "project verification failed");
+            Ok(())
+        }
         SnetProjectCommand::Batch {
             project,
             spec,

@@ -1222,6 +1222,16 @@ pub struct SnetProjectArgs {
 
 #[derive(Subcommand)]
 pub enum SnetProjectCommand {
+    /// Recheck an offline copy. Compare with --baseline to select changed stations only.
+    /// SNET_APU_TEST_DIR selects trusted DataNN/*.json and Cfg/*.json apu test cases.
+    /// Failed checks return a nonzero exit code. Review pending, skipped and warning checks.
+    Verify {
+        directory: PathBuf,
+        #[arg(long)]
+        baseline: Option<PathBuf>,
+        #[arg(long)]
+        system_dir: Option<PathBuf>,
+    },
     /// Preview ordered offline edits, or export a backup, modified copy and review reports.
     ///
     /// The plan contains 1 to 32 steps. Each step uses the engineering preview

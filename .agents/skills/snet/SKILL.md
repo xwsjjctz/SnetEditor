@@ -145,6 +145,12 @@ FBD 的连线优先于单个引脚显示的未连接状态。
 
 ## 工程副本交付
 
+单次工程编辑指定 `--to` 写出后自动校验。原命令的 stdout 不变，`--output json` 的 stderr 新增单行 `verification` 对象。普通预览不触发，`project batch` 在最终预览副本上统一验证，查看报告和 `diff.json` 的 `verification.checks`。验证失败时单次命令非零退出，保留副本仅供诊断，批量包禁止导出。
+
+可单独只读复查 `snet project verify <COPY> --baseline <ORIGINAL> --output json`，可选 `--system-dir <SYSTEM>`。省略基线会全量检查。按实际文件变化选择完整性、语义差异、工程审计、算法结构、lint 和回归。测试沿用 `apu test` 的 JSON 格式，运行前将 `SNET_APU_TEST_DIR` 指向该工程可信的外部测试根目录，按 `Data01/*.json`、`Cfg/*.json` 等分站存放。点表、硬件、算法改动触发对应站的用例，共享算法库改动覆盖所有算法站。只改画面或历史配置不触发算法回归。
+
+逐项查看 `fail`、`pending`、`warn`、`skipped`。缺少测试或算法资料不能当作通过。算法源修改仍需在 UWin 编辑器编译、存盘，再复查 `compiled_source` 和回归结果。验证不执行编译或下装。
+
 1. 记录源工程路径、ID、目标站、计划变化和回滚；复制完整备份。
 2. 先预览，使用 `--to <NEW_DIR>` 写新副本。多项修改优先用 `project batch` 一次生成备份、副本、变更记录、差异和复核清单。
 3. 核对文件差异、校验和、`apu inspect/lint/diff` 或 `pic props/render`。运行缓存和历史文件可能自行变化，要标明。

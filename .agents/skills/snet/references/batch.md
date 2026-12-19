@@ -37,7 +37,7 @@ WebUI 单独编辑画面时也会校验源画面目录的文件内容。预览�
 
 默认只预览。CLI 导出会重新执行计划，核对实际报告。步骤失败时修正计划再预览。WebUI 后端使用相同 JSON 调用 `POST /api/v2/engineering/preview`，确认后按原流程提交 `preview_id` 到 `/copies`，客户端不传路径。
 
-1. 核对 `steps`、`files` 和 `diff`。备份与源的文件内容逐项核对。按编辑操作重算相应 .hash 或 RDB *_c.db，比较 `integrity.before/after`。新增校验失败会阻止导出，源工程已有问题也要复核。
+1. 核对 `steps`、`files`、`diff` 和 `verification.checks`。备份与源的文件内容逐项核对。按编辑操作重算相应 .hash 或 RDB *_c.db，比较 `integrity.before/after`。自动验证针对最终副本。新增校验或解析错误、结构检查失败、回归用例失败会阻止导出。原有问题、待编译和跳过项需逐项复核。
 2. 查看 `residuals` 和 `warnings`。扫描解码后的完整位号候选，忽略 ASCII 大小写，偏移以明文字节计。二进制命中需人工核对，最多列出 1000 条。跳过运行历史、事件、缓存、抓包、校验文件和大于 16 MiB 的文件。零命中不能排除动态拼接或索引引用。
 3. 交付目录含 `backup/`、`modified/`、`变更记录.md`、`diff.json`。按 `manual_review` 在编辑器核对副本。算法改动需要重新编译，compiled_source 为 fail 或 skipped 时不可宣称已验证。始终保留 `verified_against_vendor: false`。
 4. 原工程保持不变，回滚可直接放弃修改后副本。备份和报告可能包含完整工程信息，仅交给授权人员，禁止入库。

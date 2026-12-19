@@ -187,6 +187,20 @@ snet project set-project-id C:\DCS\CS01 --id 0x1122334455667788 --to C:\DCS\CS01
 - `edit-points` 的 spec 是 UTF-8 JSON：`add_groups` / `rename_groups` / `add_points` / `set_points`，
   新点取最小空闲 packed_index。
 
+### 工程副本自动验证
+
+单次 `project`、`apu`、`pic edit` 和 `history config-edit` 的工程副本写出后自动验证，普通预览不写副本也不触发验证。批量编辑在全部步骤完成后检查最终预览副本，导出沿用该结果。可在编辑器编译后单独复查。
+
+```powershell
+# 可选。指定当前工程的可信测试目录，其中 Data01/*.json、Cfg/*.json 等沿用 apu test 的用例格式
+$env:SNET_APU_TEST_DIR = "C:\Tests\CS01"
+snet project verify C:\DCS\CS01_new --baseline C:\DCS\CS01 --output json
+```
+
+- 以文件内容差异选取检查。比较校验文件和可解析的业务字段，工程审计覆盖点表、画面、历史与算法引用。点表、硬件或算法变化时检查对应站的算法结构、编译一致性、静态规则，并运行该站目录下所有 JSON 用例。共享算法库变更覆盖全部算法站。省略 `--baseline` 时检查整个目录。
+- 单次编辑的 stdout 保持原格式，验证输出到 stderr，JSON 模式增加一行含 `verification` 的对象。批量报告、`diff.json` 和 HMI 副本响应包含验证结果。新增校验或解析错误、算法结构检查失败、回归失败会标记 `fail`。单次 CLI 返回非零并保留诊断副本，批量包禁止导出，可先预览查看详情。
+- 逐项查看 `checks`。既有问题和审计发现需复核，缺少用例或检查条件显示 `skipped`。算法源变化提示 `pending`，仍需在 UWin 编译、保存并人工复核。自动验证不编译、不下装，也不证明现场运行安全。
+
 ## 算法 / APU（程序、块、子程序）
 
 ```powershell

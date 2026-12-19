@@ -26,11 +26,16 @@ fn verify(side: &Path, target: &Path, allow_plain: bool) -> Result<String, Strin
     ))
 }
 
+pub(crate) struct Inspection {
+    pub summary: Value,
+    pub algorithms: Result<snet_apu::ApuReport, String>,
+}
+
 pub(crate) fn inspect(
     root: &Path,
     system: Option<&Path>,
     files: &Manifest,
-) -> Result<Value, String> {
+) -> Result<Inspection, String> {
     let mut checks = Vec::new();
     let mut paths = BTreeMap::new();
     for p in files.keys() {
@@ -84,11 +89,12 @@ pub(crate) fn inspect(
         system_dir: system.map(Path::to_path_buf),
         platform: Some(100),
     };
-    if let Ok(report) = snet_apu::inspect_project(root, &options) {
-        for dataset in report.datasets {
+    let algorithms = snet_apu::inspect_project(root, &options).map_err(|e| e.to_string());
+    if let Ok(report) = &algorithms {
+        for dataset in &report.datasets {
             for c in dataset
                 .checks
-                .into_iter()
+                .iter()
                 .filter(|c| c.name == "compiled_source")
             {
                 let detail = c.detail.replace(&*root.to_string_lossy(), "<project>");
@@ -109,7 +115,10 @@ pub(crate) fn inspect(
     } else {
         "warn"
     };
-    Ok(json!({"status":status,"checks":checks,"issues":issues}))
+    Ok(Inspection {
+        summary: json!({"status":status,"checks":checks,"issues":issues}),
+        algorithms,
+    })
 }
 
 #[cfg(test)]
@@ -124,7 +133,11 @@ mod tests {
         let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let dir = root.join("Data01/rdb");
         fs::create_dir_all(&dir).unwrap();
-        let inspect_now = || inspect(&root, None, &manifest(&root).unwrap()).unwrap();
+        let inspect_now = || {
+            inspect(&root, None, &manifest(&root).unwrap())
+                .unwrap()
+                .summary
+        };
         let plain = b"synthetic";
         fs::write(
             dir.join("base.db"),

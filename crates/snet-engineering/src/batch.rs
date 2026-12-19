@@ -30,7 +30,7 @@ pub struct Prepared {
     pub report: Value,
 }
 
-fn snapshot(path: &Path) -> Result<Manifest, String> {
+pub(crate) fn snapshot(path: &Path) -> Result<Manifest, String> {
     manifest(path).map_err(|e| format!("cannot verify project files: {e}"))
 }
 
@@ -63,7 +63,7 @@ impl Prepared {
             return Err("output already exists".into());
         }
         if self.report["export_blocked"] == true {
-            return Err("new checksum failure, inspect batch preview".into());
+            return Err("verification failed, inspect batch preview".into());
         }
         if snapshot(&self.source)? != self.original {
             return Err("source changed since preview, preview again".into());
@@ -119,7 +119,7 @@ fn old_names(steps: &[Change], additional: Vec<String>) -> Result<Vec<String>, S
     Ok(names.into_iter().collect())
 }
 
-fn file_changes(before: &Manifest, after: &Manifest) -> Vec<Value> {
+pub(crate) fn file_changes(before: &Manifest, after: &Manifest) -> Vec<Value> {
     let hash = |v: &Vec<u8>| v.iter().map(|b| format!("{b:02x}")).collect::<String>();
     let mut changes = Vec::new();
     for p in before.keys().chain(after.keys()).collect::<BTreeSet<_>>() {
@@ -201,7 +201,7 @@ pub fn prepare(
         } else {
             scratch.0.join(format!("step-{step}"))
         };
-        let detail = current.change(change, Some(&next)).map_err(|e| {
+        let detail = current.apply(change, Some(&next)).map_err(|e| {
             let message = e.replace(&*scratch.0.to_string_lossy(), "<preview>");
             format!("step {step} ({name}): {message}")
         })?;
@@ -214,17 +214,21 @@ pub fn prepare(
     let updated = snapshot(&modified)?;
     let files = file_changes(&original, &updated);
     let after = integrity::inspect(&modified, system, &updated)?;
-    let blocked = after["issues"].as_array().unwrap().iter().any(|issue| {
-        issue["status"] == "fail"
-            && issue["kind"] != "compiled_source"
-            && !before["issues"].as_array().unwrap().contains(issue)
-    });
     let residuals = residuals::scan(&modified, &tags, &updated)?;
-    let diff = comparison::compare(&backup, &modified, system)?;
+    let diff = comparison::compare_loaded(
+        Some(&backup),
+        &modified,
+        system,
+        before.algorithms.as_ref().ok(),
+        after.algorithms.as_ref().ok(),
+    )?;
+    let verification =
+        crate::verification::check_changes(&modified, system, &files, Some(&before), &after, &diff);
+    let blocked = verification["status"] == "fail";
     let mut report = json!({"schema_version":1,"kind":"batch","verified_against_vendor":false,
         "created_utc":chrono::Utc::now().to_rfc3339(),"project":project,"steps":results,
-        "files":files,"diff":diff,"integrity":{"before":before,"after":after},"old_tags":tags,
-        "residuals":residuals,"export_blocked":blocked,
+        "files":files,"diff":diff,"integrity":{"before":before.summary,"after":after.summary},"old_tags":tags,
+        "residuals":residuals,"export_blocked":blocked,"verification":verification,
         "artifacts":{"backup":"backup","modified":"modified","markdown":"变更记录.md","json":"diff.json"}});
     delivery::write(&bundle, &mut report)?;
     let package = snapshot(&bundle)?;

@@ -103,6 +103,85 @@ fn merge_set(into: &mut BTreeMap<String, f64>, value: Option<&Value>, what: &str
     Ok(())
 }
 
+/// When the only `--pou` names a function block (子程序) exactly, wrap it in a test program
+/// (`sim::function_block_harness`): its pins become virtual points `<FB>.<VAR>`.
+pub fn subprogram_harness(
+    document: &super::ApuDocument,
+    tags: &super::analysis::TagMap,
+    pou_filters: &[String],
+) -> Result<Option<super::sim::FunctionBlockHarness>> {
+    let is_fb = |name: &str| {
+        document.pous.iter().any(|p| {
+            p.kind == super::ApuPouKind::FunctionBlock && p.name.eq_ignore_ascii_case(name)
+        })
+    };
+    let Some(fb) = pou_filters.iter().find(|f| is_fb(f)) else {
+        return Ok(None);
+    };
+    anyhow::ensure!(
+        pou_filters.len() == 1,
+        "{fb} is a subprogram (function block); it is simulated on its own, give it as the only --pou"
+    );
+    // 10 base cycles = 500 ms, the editor's default program period.
+    Ok(Some(super::sim::function_block_harness(
+        document, tags, fb, 10,
+    )?))
+}
+
+/// Shared by explicit CLI tests and post-edit regression checks.
+pub fn run_file(
+    dataset: &super::ApuDataset,
+    tags: &TagMap,
+    spec: &std::path::Path,
+    only: Option<&str>,
+) -> Result<Vec<TestOutcome>> {
+    use std::fs;
+    let document = &dataset.document;
+    let base_cycle_ms = document
+        .configuration
+        .as_ref()
+        .map(|c| c.base_cycle_ms)
+        .filter(|ms| *ms > 0)
+        .context("the project has no base cycle")?;
+    let units = fs::read(dataset.source.join("ArithID.def"))
+        .ok()
+        .and_then(|bytes| UnitOrder::parse(&bytes).ok());
+    let text = fs::read_to_string(spec)?;
+    let mut value: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+        .map_err(|error| anyhow::anyhow!("{}: {error}", spec.display()))?;
+    // `"pou": ["LPF"]` naming a subprogram: test it on its own through a generated program.
+    let named: Vec<String> = value
+        .get("pou")
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(str::to_owned))
+        .collect();
+    let harness = subprogram_harness(document, tags, &named)?;
+    if let Some(h) = &harness {
+        value["pou"] = serde_json::json!([h.program]);
+    }
+    let context = match &harness {
+        Some(h) => SpecContext {
+            document: &h.document,
+            tags: &h.tags,
+            units: units.as_ref(),
+            base_cycle_ms,
+            defaults: h.defaults.clone(),
+        },
+        None => SpecContext {
+            document,
+            tags,
+            units: units.as_ref(),
+            base_cycle_ms,
+            defaults: Vec::new(),
+        },
+    };
+    let outcomes = run_spec(&context, &value, only)?;
+    anyhow::ensure!(!outcomes.is_empty(), "no test ran (check --only)");
+    Ok(outcomes)
+}
+
 /// Run every test of `spec` (or only those whose name contains `only`).
 pub fn run_spec(
     context: &SpecContext<'_>,

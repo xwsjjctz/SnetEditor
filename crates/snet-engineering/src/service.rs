@@ -162,6 +162,20 @@ impl Workspace {
 
     /// None previews. Some requires a new destination outside the original project.
     pub fn change(&self, change: Change, output: Option<&Path>) -> Result<Value, String> {
+        let Some(out) = output else {
+            return self.apply(change, None);
+        };
+        if matches!(change, Change::Batch { .. }) {
+            return self.apply(change, output);
+        }
+        let before = (!matches!(change, Change::New { .. })).then_some(self.root.as_path());
+        let detail = self.apply(change, output)?;
+        let verification = crate::verification::verify(before, out, self.system.as_deref())?;
+        Ok(json!({"result":detail,"verification":verification}))
+    }
+
+    // Batch intermediates may be incomplete. Check only the finished copy.
+    pub(crate) fn apply(&self, change: Change, output: Option<&Path>) -> Result<Value, String> {
         let root = &self.root;
         if let Some(dst) = output {
             if dst.exists() || dst.starts_with(root) {

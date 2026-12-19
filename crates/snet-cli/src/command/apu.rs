@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::args::FaceplateKind;
+use snet_apu::spec::subprogram_harness;
 
 pub(super) fn manage_apu(args: SnetApuArgs, output: OutputFormat) -> Result<()> {
     match args.command {
@@ -740,31 +741,6 @@ fn subprogram_apu(
     }
 }
 
-/// When the only `--pou` names a function block (子程序) exactly, wrap it in a test program
-/// (`sim::function_block_harness`): its pins become virtual points `<FB>.<VAR>`.
-fn subprogram_harness(
-    document: &snet_apu::ApuDocument,
-    tags: &snet_apu::analysis::TagMap,
-    pou_filters: &[String],
-) -> Result<Option<snet_apu::sim::FunctionBlockHarness>> {
-    let is_fb = |name: &str| {
-        document.pous.iter().any(|p| {
-            p.kind == snet_apu::ApuPouKind::FunctionBlock && p.name.eq_ignore_ascii_case(name)
-        })
-    };
-    let Some(fb) = pou_filters.iter().find(|f| is_fb(f)) else {
-        return Ok(None);
-    };
-    anyhow::ensure!(
-        pou_filters.len() == 1,
-        "{fb} is a subprogram (function block); it is simulated on its own, give it as the only --pou"
-    );
-    // 10 base cycles = 500 ms, the editor's default program period.
-    Ok(Some(snet_apu::sim::function_block_harness(
-        document, tags, fb, 10,
-    )?))
-}
-
 /// `snet apu sim`: run the programs offline against scripted point values (read-only).
 #[allow(clippy::too_many_arguments)]
 fn sim_apu(
@@ -1123,62 +1099,15 @@ fn test_apu(
     only: Option<&str>,
     export: Option<&Path>,
 ) -> Result<()> {
-    use snet_apu::{
-        sim::UnitOrder,
-        spec::{run_spec, SpecContext},
-    };
-
     let options = ApuOptions {
         system_dir: system_dir.map(Path::to_path_buf),
         platform: Some(platform),
     };
     let report = inspect_apu_project(directory, &options)?;
     let dataset = select_apu_dataset(&report, directory, data_directory)?;
-    let document = &dataset.document;
-    let base_cycle_ms = document
-        .configuration
-        .as_ref()
-        .map(|c| c.base_cycle_ms)
-        .filter(|ms| *ms > 0)
-        .ok_or_else(|| anyhow::anyhow!("the project has no base cycle"))?;
     let tags = load_apu_tag_map(directory)
         .ok_or_else(|| anyhow::anyhow!("the point table is needed to name record points"))?;
-    let units = fs::read(directory.join(&dataset.directory).join("ArithID.def"))
-        .ok()
-        .and_then(|bytes| UnitOrder::parse(&bytes).ok());
-    let text = fs::read_to_string(spec)?;
-    let mut value: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
-        .map_err(|error| anyhow::anyhow!("{}: {error}", spec.display()))?;
-    // `"pou": ["LPF"]` naming a subprogram: test it on its own through a generated program.
-    let named: Vec<String> = value
-        .get("pou")
-        .and_then(|v| v.as_array())
-        .into_iter()
-        .flatten()
-        .filter_map(|v| v.as_str().map(str::to_owned))
-        .collect();
-    let harness = subprogram_harness(document, &tags, &named)?;
-    if let Some(h) = &harness {
-        value["pou"] = serde_json::json!([h.program]);
-    }
-    let context = match &harness {
-        Some(h) => SpecContext {
-            document: &h.document,
-            tags: &h.tags,
-            units: units.as_ref(),
-            base_cycle_ms,
-            defaults: h.defaults.clone(),
-        },
-        None => SpecContext {
-            document,
-            tags: &tags,
-            units: units.as_ref(),
-            base_cycle_ms,
-            defaults: Vec::new(),
-        },
-    };
-    let outcomes = run_spec(&context, &value, only)?;
-    anyhow::ensure!(!outcomes.is_empty(), "no test ran (check --only)");
+    let outcomes = snet_apu::spec::run_file(dataset, &tags, spec, only)?;
     let failed = outcomes.iter().filter(|o| !o.passed).count();
     if let Some(dir) = export {
         fs::create_dir_all(dir)?;

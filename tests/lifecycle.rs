@@ -400,6 +400,190 @@ fn history_config_edit_writes_only_hdb_cfg_into_a_full_copy() {
     fs::remove_dir_all(dir).expect("cleanup");
 }
 
+// An empty FBD program and a point created by the actual editor. A scenario
+// drives that point across scans. No installed block library is needed.
+fn synthetic_program(root: &Path) {
+    let id = project_id(root);
+    let dir = root.join("Data01/apu");
+    fs::create_dir_all(&dir).unwrap();
+    let mut bytes = b"4.1.20220317".to_vec();
+    bytes.resize(32, 0);
+    let text = format!(
+        concat!(
+            "\r\nCONFIGURATION Demo \r\n",
+            "{{6|50|0|4|0|\"\"|0|\"\"|\"\"|\"\"|0|1|0|0|0|{}|{}|0}}END_CONFIGURATION\r\n\r\n",
+            "PROGRAM CALC \r\n",
+            "{{11|65537|9|0|0|1.0000|10|-1|-1|0|0|0}}",
+            "{{12|51|0|\"\"|\"\"|0|0|0|0|\"\"|-1|0|\"FFFFFFFFFFFFFFFF\"|-1|1|1}}",
+            "\r\nVAR_INPUT\r\nEND_VAR\r\n\r\nEND_PROGRAM\r\n"
+        ),
+        id >> 32,
+        id as u32
+    );
+    bytes.extend_from_slice(text.replace('|', "\u{1}").as_bytes());
+    fs::write(
+        dir.join("CtrlPrjSrc.iec.hash"),
+        crc32::ieee(&bytes).to_le_bytes(),
+    )
+    .unwrap();
+    fs::write(dir.join("CtrlPrjSrc.iec"), bytes).unwrap();
+}
+
+#[test]
+fn edited_station_runs_only_its_scenarios_and_recheck_finds_regressions() {
+    let dir = workspace();
+    let base = new_project(&dir);
+    empty_point_table(&base);
+    synthetic_program(&base);
+    let before = snapshot(&base);
+    let spec = write_spec(
+        &dir,
+        "add.json",
+        r#"{"add_points":[{"tag":"LV01","type":"float"}]}"#,
+    );
+    let suites = dir.join("tests");
+    for name in ["Data01", "Data02"] {
+        fs::create_dir_all(suites.join(name)).unwrap();
+    }
+    let case = suites.join("Data01/level.json");
+    let good = r#"{"pou":["CALC"],"tests":[{"name":"level","seconds":1,"set":{"LV01":3},"expect":[{"point":"LV01","equals":3}]}]}"#;
+    fs::write(&case, good).unwrap();
+    fs::write(suites.join("Data02/unrelated.json"), "bad json").unwrap();
+    let target = dir.join("edited");
+    let edit = [
+        "project",
+        "edit-points",
+        s(&base),
+        "--data-directory",
+        "Data01",
+        "--spec",
+        s(&spec),
+    ];
+    let run_with_tests = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_snet"))
+            .env("SNET_APU_TEST_DIR", &suites)
+            .args(["--output", "json"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let preview = run_with_tests(&edit);
+    assert!(preview.status.success());
+    assert!(!String::from_utf8_lossy(&preview.stderr).contains("verification"));
+    let result = run_with_tests(&[&edit[..], &["--to", s(&target)]].concat());
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(result.status.success(), "{stderr}");
+    let report: Value = serde_json::from_str(stderr.trim()).unwrap();
+    let tests: Vec<_> = report["verification"]["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["kind"] == "apu_test")
+        .collect();
+    assert_eq!(tests.len(), 1, "{report}");
+    assert_eq!(tests[0]["status"], "pass");
+    let verify = ["project", "verify", s(&target), "--baseline", s(&base)];
+    let missing = Command::new(env!("CARGO_BIN_EXE_snet"))
+        .env_remove("SNET_APU_TEST_DIR")
+        .args(["--output", "json"])
+        .args(verify)
+        .output()
+        .unwrap();
+    let report: Value = serde_json::from_slice(&missing.stdout).unwrap();
+    assert!(missing.status.success());
+    assert!(report["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|c| c["kind"] == "apu_test" && c["status"] == "skipped"));
+    fs::write(&case, good.replace("equals\":3", "equals\":4")).unwrap();
+    let failed = run_with_tests(&verify);
+    let report: Value = serde_json::from_slice(&failed.stdout).unwrap();
+    assert!(!failed.status.success());
+    assert_eq!(report["status"], "fail");
+    assert!(report["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|c| c["kind"] == "apu_test" && c["detail"]["results"][0]["passed"] == false));
+    let rejected = dir.join("diagnostic");
+    let failed = run_with_tests(&[&edit[..], &["--to", s(&rejected)]].concat());
+    assert!(!failed.status.success() && rejected.is_dir());
+    let batch = write_spec(
+        &dir,
+        "plan.json",
+        r#"{"steps":[{"kind":"points","station":"Data01","spec":{"add_points":[{"tag":"LV01","type":"float"}]}}]}"#,
+    );
+    let package = dir.join("bundle");
+    let result = run_with_tests(&[
+        "project",
+        "batch",
+        s(&base),
+        "--spec",
+        s(&batch),
+        "--to",
+        s(&package),
+    ]);
+    assert!(!result.status.success() && !package.exists());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("verification failed"));
+    assert_eq!(snapshot(&base), before);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn recheck_reports_new_checksum_failures_without_touching_the_copy() {
+    let dir = workspace();
+    let base = new_project(&dir);
+    let copy = dir.join("copy");
+    let spec = write_spec(&dir, "new-again.json", r#"{"name":"Synthetic"}"#);
+    run_json(&["project", "new", "--spec", s(&spec), "--to", s(&copy)]);
+    fs::write(copy.join("extra.hash"), [0u8; 4]).unwrap();
+    let before = snapshot(&copy);
+    let (ok, stdout, _) = run(&[
+        "--output",
+        "json",
+        "project",
+        "verify",
+        s(&copy),
+        "--baseline",
+        s(&base),
+    ]);
+    let report: Value = serde_json::from_str(&stdout).unwrap();
+    assert!(!ok);
+    assert!(report["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|c| c["kind"] == "checksum" && c["status"] == "fail"));
+    assert_eq!(snapshot(&copy), before);
+    let same = run_json(&["project", "verify", s(&copy), "--baseline", s(&copy)]);
+    assert_eq!(same["changed_files"], 0);
+    assert_eq!(same["status"], "warn");
+    let pic = copy.join("Data63/pic");
+    fs::create_dir_all(&pic).unwrap();
+    fs::write(pic.join("Broken.pic"), [0xff, 0, 1, 0xff]).unwrap();
+    let (ok, stdout, _) = run(&[
+        "--output",
+        "json",
+        "project",
+        "verify",
+        s(&copy),
+        "--baseline",
+        s(&base),
+    ]);
+    let report: Value = serde_json::from_str(&stdout).unwrap();
+    assert!(!ok);
+    assert!(
+        report["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["kind"] == "parse" && c["status"] == "fail"),
+        "{report}"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
 fn empty_point_table(base: &Path) {
     let rdb = base.join("Data01/rdb");
     fs::create_dir_all(&rdb).unwrap();
@@ -452,6 +636,11 @@ fn batch_preview_and_delivery_preserve_the_original() {
     assert_eq!(preview["old_tags"], serde_json::json!(["LV01"]));
     assert_eq!(preview["residuals"]["count"], 1);
     assert_eq!(preview["steps"].as_array().unwrap().len(), 4);
+    assert!(preview["verification"]["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|c| c["kind"] == "audit"));
     assert_eq!(snapshot(&base), before);
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 3);
     let out = dir.join("delivery");
@@ -464,6 +653,7 @@ fn batch_preview_and_delivery_preserve_the_original() {
     assert_eq!(snapshot(&base), before);
     let saved: Value = serde_json::from_slice(&fs::read(out.join("diff.json")).unwrap()).unwrap();
     assert_eq!(saved["files"], report["files"]);
+    assert_eq!(saved["verification"], report["verification"]);
     assert!(saved["manual_review"].as_array().unwrap().len() >= 4);
     assert!(saved["integrity"]["after"]["checks"]
         .as_array()

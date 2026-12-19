@@ -10,7 +10,7 @@ pub fn version(json: bool, output: OutputFormat) -> Result<()> {
     let build = env!("SNET_BUILT").parse::<i64>()?;
     let info = json!({"version":env!("CARGO_PKG_VERSION"),"commit":env!("SNET_COMMIT"),
         "built_at":chrono::DateTime::from_timestamp(build,0),"schema_version":1,
-        "capabilities":["project.batch","pid.analyze","motor.diagnose","capture.summary","history.plot","project.snapshot","project.diff","trace","project.index","project.current","project.versions","project.match","project.audit","pic.find","history.analyze","history.quality","history.compare","pic.edit","history.config-edit","project.hardware-edit"]});
+        "capabilities":["project.batch","project.verify","pid.analyze","motor.diagnose","capture.summary","history.plot","project.snapshot","project.diff","trace","project.index","project.current","project.versions","project.match","project.audit","pic.find","history.analyze","history.quality","history.compare","pic.edit","history.config-edit","project.hardware-edit"]});
     emit(Ok(info), if json { OutputFormat::Json } else { output })
 }
 

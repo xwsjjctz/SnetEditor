@@ -141,6 +141,8 @@ async fn only_latest_preview_can_export_once_into_a_new_directory() {
     .await;
     let request = json!({"preview_id":p["preview_id"],"confirm":true});
     let copy = call(&eng, "copies", request.clone(), 200).await;
+    assert!(copy["verification"]["changed_files"].as_u64().unwrap() > 0);
+    assert!(copy["report"].is_array());
     call(&eng, "copies", request, 409).await;
     let out = dir.0.join(copy["copy_id"].as_str().unwrap());
     assert_eq!(
@@ -368,6 +370,7 @@ async fn batch_edits_algorithm_and_popup_on_the_same_copy() {
         .0
         .join(copy["copy_id"].as_str().unwrap())
         .join("modified");
+    assert_eq!(copy["report"]["verification"]["status"], "pending");
     let text =
         |p: &Path| String::from_utf8_lossy(&plain_of(&fs::read(p).unwrap()).unwrap()).into_owned();
     assert!(text(&out.join("Cfg/apu/CtrlPrjSrc.iec")).contains("FUNCTION_BLOCK OtherBlock"));

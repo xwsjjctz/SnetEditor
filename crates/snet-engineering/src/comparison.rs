@@ -299,8 +299,32 @@ fn load(root: &Path, system: Option<&Path>) -> Result<Snapshot, String> {
 }
 
 pub fn compare(left: &Path, right: &Path, system: Option<&Path>) -> Result<Value, String> {
-    let a = load(left, system)?;
+    let options = snet_apu::ApuOptions {
+        system_dir: system.map(Path::to_owned),
+        platform: Some(100),
+    };
+    let old = snet_apu::inspect_project(left, &options).ok();
+    let new = snet_apu::inspect_project(right, &options).ok();
+    compare_loaded(Some(left), right, system, old.as_ref(), new.as_ref())
+}
+
+/// Reuse the algorithm inspections already performed for the checksum report.
+pub(crate) fn compare_loaded(
+    left: Option<&Path>,
+    right: &Path,
+    system: Option<&Path>,
+    old: Option<&snet_apu::ApuReport>,
+    new: Option<&snet_apu::ApuReport>,
+) -> Result<Value, String> {
+    let a = left
+        .map(|p| load(p, system))
+        .transpose()?
+        .unwrap_or_default();
     let b = load(right, system)?;
+    let unreadable: Vec<_> = b.unavailable.difference(&a.unavailable).collect();
+    if left.is_none() {
+        return Ok(json!({"new_unreadable":unreadable,"warnings":b.warnings}));
+    }
     let mut added = Vec::new();
     let mut removed = Vec::new();
     let mut modified = Vec::new();
@@ -332,17 +356,10 @@ pub fn compare(left: &Path, right: &Path, system: Option<&Path>) -> Result<Value
             _ => (),
         }
     }
-    let options = snet_apu::ApuOptions {
-        system_dir: system.map(Path::to_owned),
-        platform: Some(100),
-    };
     let mut warnings = vec![];
     let mut algorithms = Vec::new();
-    match (
-        snet_apu::inspect_project(left, &options),
-        snet_apu::inspect_project(right, &options),
-    ) {
-        (Ok(x), Ok(y)) => {
+    match (old, new) {
+        (Some(x), Some(y)) => {
             let l: BTreeMap<_, _> = x.datasets.iter().map(|d| (&d.directory, d)).collect();
             let r: BTreeMap<_, _> = y.datasets.iter().map(|d| (&d.directory, d)).collect();
             for k in l.keys().chain(r.keys()).collect::<BTreeSet<_>>() {
@@ -366,26 +383,26 @@ pub fn compare(left: &Path, right: &Path, system: Option<&Path>) -> Result<Value
                 }
             }
         }
-        (Ok(x), Err(_)) => {
+        (Some(x), None) => {
             if has_apu(right) {
                 warnings.push("right: APU could not be parsed".into());
             } else {
-                for d in x.datasets {
+                for d in &x.datasets {
                     algorithms.push(json!({"directory":d.directory,"change":"removed"}));
                 }
             }
         }
-        (Err(_), Ok(y)) => {
-            if has_apu(left) {
+        (None, Some(y)) => {
+            if left.is_some_and(has_apu) {
                 warnings.push("left: APU could not be parsed".into());
             } else {
-                for d in y.datasets {
+                for d in &y.datasets {
                     algorithms.push(json!({"directory":d.directory,"change":"added"}));
                 }
             }
         }
-        (Err(_), Err(_)) => {
-            if has_apu(left) || has_apu(right) {
+        (None, None) => {
+            if left.is_some_and(has_apu) || has_apu(right) {
                 warnings.push("APU comparison incomplete: source could not be parsed".into());
             }
         }
@@ -393,10 +410,10 @@ pub fn compare(left: &Path, right: &Path, system: Option<&Path>) -> Result<Value
     warnings.extend(a.warnings.into_iter().map(|w| format!("left: {w}")));
     warnings.extend(b.warnings.into_iter().map(|w| format!("right: {w}")));
     Ok(
-        json!({"schema_version":1,"counts":{"added":added.len(),"removed":removed.len(),"modified":modified.len(),"algorithms":algorithms.len()},"added":added,"removed":removed,"modified":modified,"algorithms":algorithms,"warnings":warnings}),
+        json!({"schema_version":1,"counts":{"added":added.len(),"removed":removed.len(),"modified":modified.len(),"algorithms":algorithms.len()},"added":added,"removed":removed,"modified":modified,"algorithms":algorithms,"warnings":warnings,"new_unreadable":unreadable}),
     )
 }
-fn has_apu(root: &Path) -> bool {
+pub(crate) fn has_apu(root: &Path) -> bool {
     root.join("Cfg/apu/CtrlPrjSrc.iec").is_file()
         || (1..=63).any(|n| {
             root.join(format!("Data{n:02}/apu/CtrlPrjSrc.iec"))

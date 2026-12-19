@@ -363,11 +363,24 @@ async fn export(
             })
             .await;
         audit.at = chrono::Utc::now();
-        audit.result = if result.is_ok() { "ok" } else { "failed" }.into();
+        audit.result = match &result {
+            Ok(value) if value["verification"]["status"] == "fail" => "failed",
+            Ok(_) => "ok",
+            Err(_) => "failed",
+        }
+        .into();
         state.audit().record(audit).await?;
-        Ok(Json(
-            json!({"copy_id":id,"report":result?,"verified_against_vendor":false}),
-        ))
+        let mut value = result?;
+        // Preserve the original edit report, including array-shaped station plans.
+        let verification = &value["verification"];
+        let mut response =
+            json!({"copy_id":id,"verification":verification,"verified_against_vendor":false});
+        response["report"] = if value["kind"] == "batch" {
+            value
+        } else {
+            value["result"].take()
+        };
+        Ok(Json(response))
     })
     .await
     .map_err(|_| ApiError::internal("export task failed"))?

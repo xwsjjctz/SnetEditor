@@ -35,4 +35,5 @@ pub mod picture_index;
 mod residuals;
 pub mod service;
 pub mod trend;
+pub mod verification;
 pub mod versions;

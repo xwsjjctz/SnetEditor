@@ -32,6 +32,7 @@ use std::{
 mod apu;
 pub(crate) mod diagnostics;
 mod project;
+mod verify;
 mod web;
 
 use apu::manage_apu;
@@ -39,6 +40,15 @@ use project::{manage_pic, manage_project};
 use web::run_web_console;
 
 pub async fn manage_snet(args: SnetArgs, output: OutputFormat) -> Result<()> {
+    let check = verify::CopyCheck::for_command(&args.command);
+    dispatch(args, output).await?;
+    if let Some(check) = check {
+        check.run(output)?;
+    }
+    Ok(())
+}
+
+async fn dispatch(args: SnetArgs, output: OutputFormat) -> Result<()> {
     match args.command {
         SnetCommand::Version { json } => diagnostics::version(json, output),
         SnetCommand::Pid(crate::args::PidCommand::Analyze { window, tag }) => {

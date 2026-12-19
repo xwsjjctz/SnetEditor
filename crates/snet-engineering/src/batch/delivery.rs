@@ -49,6 +49,15 @@ fn review(report: &Value) -> Vec<String> {
             report["residuals"]["count"]
         ))
     }
+    for check in report["verification"]["checks"].as_array().unwrap() {
+        if check["status"] != "pass" {
+            items.push(format!(
+                "复核 {}（{}），详见 diff.json 的 verification。",
+                check["kind"].as_str().unwrap(),
+                check["status"].as_str().unwrap()
+            ));
+        }
+    }
     for issue in report["integrity"]["after"]["issues"].as_array().unwrap() {
         items.push(format!(
             "复核 {} 的 {}（{}），{}",
@@ -106,7 +115,21 @@ fn markdown(report: &Value) -> String {
             clean(file["path"].as_str().unwrap())
         );
     }
-    let _=writeln!(md,"\n校验状态由 {} 变为 {}。旧位号候选共 {} 处。逐项校验、文件 SHA-256 及语义差异见 `diff.json`。\n\n## 人工复核清单\n",report["integrity"]["before"]["status"],report["integrity"]["after"]["status"],report["residuals"]["count"]);
+    let _=writeln!(md,"\n校验状态由 {} 变为 {}。旧位号候选共 {} 处。逐项校验、文件 SHA-256 及语义差异见 `diff.json`。",report["integrity"]["before"]["status"],report["integrity"]["after"]["status"],report["residuals"]["count"]);
+    let _ = writeln!(
+        md,
+        "\n## 自动验证\n\n总体结果为 {}。各项详情见 `diff.json` 中的 `verification.checks`。\n",
+        report["verification"]["status"].as_str().unwrap()
+    );
+    for check in report["verification"]["checks"].as_array().unwrap() {
+        let _ = writeln!(
+            md,
+            "- {} · {}",
+            clean(check["kind"].as_str().unwrap()),
+            check["status"].as_str().unwrap()
+        );
+    }
+    md.push_str("\n## 人工复核清单\n\n");
     for item in report["manual_review"].as_array().unwrap() {
         let _ = writeln!(md, "- [ ] {}", clean(item.as_str().unwrap()));
     }
