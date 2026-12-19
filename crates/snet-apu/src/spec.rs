@@ -40,6 +40,7 @@ use super::sim::{
 };
 use super::{ApuDocument, ApuPouKind};
 
+#[derive(Clone)]
 pub struct SpecContext<'a> {
     pub document: &'a ApuDocument,
     pub tags: &'a TagMap,
@@ -157,6 +158,18 @@ pub fn run_file(
         .flatten()
         .filter_map(|v| v.as_str().map(str::to_owned))
         .collect();
+    if let Some(meta) = value.get("snet_baseline") {
+        ensure!(
+            meta["station"] == dataset.directory.split('/').next().unwrap_or_default(),
+            "wrong station for generated tests"
+        );
+    }
+    let extended = super::sim::status_tags(
+        tags,
+        document,
+        dataset.directory.split('/').next().unwrap_or_default(),
+    )?;
+    let tags = extended.as_ref();
     let harness = subprogram_harness(document, tags, &named)?;
     if let Some(h) = &harness {
         value["pou"] = serde_json::json!([h.program]);
@@ -188,6 +201,21 @@ pub fn run_spec(
     spec: &Value,
     only: Option<&str>,
 ) -> Result<Vec<TestOutcome>> {
+    let baseline = spec.get("snet_baseline");
+    let tags = super::sim::status_tags(
+        context.tags,
+        context.document,
+        baseline
+            .and_then(|m| m["station"].as_str())
+            .unwrap_or_default(),
+    )?;
+    let context = &SpecContext {
+        tags: &tags,
+        ..context.clone()
+    };
+    if let Some(meta) = baseline {
+        super::regression::check_baseline(meta, context)?;
+    }
     let index = tag_index(context.tags);
     let point = |name: &str| -> Result<u32> {
         index
@@ -208,7 +236,13 @@ pub fn run_spec(
             let needle = item.as_str().context("pou: expected names")?.to_lowercase();
             let hits: Vec<&&str> = programs
                 .iter()
-                .filter(|p| p.to_lowercase().contains(&needle))
+                .filter(|p| {
+                    if baseline.is_some() || spec["exact_pou"] == true {
+                        p.to_lowercase() == needle
+                    } else {
+                        p.to_lowercase().contains(&needle)
+                    }
+                })
                 .collect();
             ensure!(!hits.is_empty(), "no program matches {needle:?}");
             for hit in hits {
@@ -236,7 +270,7 @@ pub fn run_spec(
         if only.is_some_and(|o| !name.to_lowercase().contains(&o.to_lowercase())) {
             continue;
         }
-        outcomes.push(run_one(
+        let outcome = run_one(
             context,
             &name,
             test,
@@ -246,7 +280,16 @@ pub fn run_spec(
                 .or(default_pous),
             &point,
             &resolve_pous,
-        )?);
+        )?;
+        if baseline.is_some() {
+            let trace = outcome.trace.as_ref().context("missing simulation trace")?;
+            super::regression::check_trace(trace)?;
+            ensure!(
+                outcome.checks != 0 || !outcome.passed,
+                "empty generated expectations"
+            );
+        }
+        outcomes.push(outcome);
     }
     Ok(outcomes)
 }
@@ -350,7 +393,25 @@ fn run_one(
     }
     let watches = columns
         .iter()
-        .map(|c| Ok((c.clone(), Watch::Point(point(c)?))))
+        .map(|c| {
+            let watch = match point(c) {
+                Ok(id) => Watch::Point(id),
+                Err(error) => {
+                    let Some((pou, pin)) = c.rsplit_once(":#") else {
+                        return Err(error);
+                    };
+                    let Some((block, out)) = pin.split_once(".out") else {
+                        return Err(error);
+                    };
+                    Watch::BlockOut {
+                        pou: pou.to_owned(),
+                        block: block.parse().context("invalid block index")?,
+                        out: out.parse().context("invalid output index")?,
+                    }
+                }
+            };
+            Ok((c.clone(), watch))
+        })
         .collect::<Result<Vec<_>>>()
         .map_err(wrap)?;
     let duration = test

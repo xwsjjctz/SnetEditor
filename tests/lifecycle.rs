@@ -584,6 +584,172 @@ fn recheck_reports_new_checksum_failures_without_touching_the_copy() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+#[test]
+fn generated_suites_roundtrip_across_stations_and_detect_a_changed_block() {
+    let dir = workspace();
+    let base = dir.join("base");
+    let new = write_spec(
+        &dir,
+        "new.json",
+        r#"{"name":"Synthetic","stations":[{"id":0,"name":"CS1","snet_address":4},{"id":1,"name":"CS2","snet_address":6},{"operator":true,"name":"OS"}]}"#,
+    );
+    run_json(&["project", "new", "--spec", s(&new), "--to", s(&base)]);
+    empty_point_table(&base);
+    let other = base.join("Data02/rdb");
+    fs::create_dir_all(&other).unwrap();
+    for f in fs::read_dir(base.join("Data01/rdb")).unwrap() {
+        let f = f.unwrap();
+        fs::copy(f.path(), other.join(f.file_name())).unwrap();
+    }
+    let add = write_spec(
+        &dir,
+        "points.json",
+        r#"{"add_points":[{"tag":"ALPHA","type":"float"},{"tag":"BETA","type":"float"}]}"#,
+    );
+    let root = dir.join("source");
+    let first = dir.join("first");
+    let second = write_spec(
+        &dir,
+        "other.json",
+        r#"{"add_points":[{"tag":"OTHER_IN","type":"float"},{"tag":"OTHER_OUT","type":"float"}]}"#,
+    );
+    run_json(&[
+        "project",
+        "edit-points",
+        s(&base),
+        "--data-directory",
+        "Data02",
+        "--spec",
+        s(&second),
+        "--to",
+        s(&first),
+    ]);
+    run_json(&[
+        "project",
+        "edit-points",
+        s(&first),
+        "--data-directory",
+        "Data01",
+        "--spec",
+        s(&add),
+        "--to",
+        s(&root),
+    ]);
+    let points = snet_protocol::project::parse_station_directory(&root, 0, None)
+        .unwrap()
+        .points;
+    let id = |name: &str| points.iter().find(|p| p.tag == name).unwrap().packed_index;
+    synthetic_program(&root);
+    let original = fs::read(root.join("Data01/apu/CtrlPrjSrc.iec")).unwrap();
+    let write_gate = |station: &str, negated: u8| {
+        let folder = root.join(station).join("apu");
+        fs::create_dir_all(&folder).unwrap();
+        let mut bytes = original[..32].to_vec();
+        let body = std::str::from_utf8(&original[32..]).unwrap();
+        let record = format!(
+            concat!(
+                "{{31|6|0|1|22|-1|1|0|\"\"|0|10|20|-1|-1|-1|-1|\"\"|2|1|",
+                "0|0|1|-1|5|1|\"\"|0|0|2|{}|3|0|\"\"|",
+                "0|{}|2|{}|\"\"|-1|0|0}}\r\n"
+            ),
+            id("ALPHA"),
+            negated,
+            id("BETA")
+        );
+        bytes.extend_from_slice(
+            body.replace(
+                "VAR_INPUT",
+                &format!("{}VAR_INPUT", record.replace('|', "\u{1}")),
+            )
+            .as_bytes(),
+        );
+        fs::write(
+            folder.join("CtrlPrjSrc.iec.hash"),
+            crc32::ieee(&bytes).to_le_bytes(),
+        )
+        .unwrap();
+        fs::write(folder.join("CtrlPrjSrc.iec"), bytes).unwrap();
+    };
+    write_gate("Data01", 0);
+    write_gate("Data02", 0);
+    let original = snapshot(&root);
+    let output = dir.join("cases");
+    let cmd = ["apu", "generate-tests", s(&root)];
+    let preview = run_json(&cmd);
+    assert_eq!(preview["mode"], "preview");
+    assert_eq!(preview["suites"], 2, "{preview}");
+    assert_eq!(
+        run_json(&[&cmd[..], &["--data-directory", "Data02", "--pou", "CALC"]].concat())["suites"],
+        1
+    );
+    assert!(!run(&[&cmd[..], &["--out", s(&root.join("tests"))]].concat()).0);
+    let export = [&cmd[..], &["--out", s(&output)]].concat();
+    let report = run_json(&export);
+    assert_eq!(report["mode"], "written");
+    let saved = snapshot(&output);
+    assert!(!run(&export).0);
+    let file = output.join("Data02/program-0001.json");
+    assert!(fs::read_to_string(&file).unwrap().contains("OTHER_OUT"));
+    let check = [
+        "apu",
+        "test",
+        s(&root),
+        s(&file),
+        "--data-directory",
+        "Data02",
+    ];
+    assert!(run(&check).0);
+    assert!(
+        !run(&[
+            "apu",
+            "test",
+            s(&root),
+            s(&file),
+            "--data-directory",
+            "Data01"
+        ])
+        .0
+    );
+    assert_eq!(snapshot(&root), original);
+    let verify = || {
+        Command::new(env!("CARGO_BIN_EXE_snet"))
+            .env("SNET_APU_TEST_DIR", &output)
+            .args(["--output", "json", "project", "verify", s(&root)])
+            .output()
+            .unwrap()
+    };
+    let initial = verify();
+    let decode = |o: &std::process::Output| serde_json::from_slice::<Value>(&o.stdout).unwrap();
+    let ok = decode(&initial);
+    assert_eq!(
+        ok["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["kind"] == "apu_test" && c["status"] == "pass")
+            .count(),
+        2,
+        "{ok}"
+    );
+    write_gate("Data02", 1);
+    assert!(!run(&check).0);
+    let changed = verify();
+    let report = decode(&changed);
+    assert!(!changed.status.success());
+    assert!(
+        report["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["kind"] == "apu_test"
+                && c["detail"]["station"] == "Data02"
+                && c["status"] == "fail"),
+        "{report}"
+    );
+    assert_eq!(snapshot(&output), saved);
+    fs::remove_dir_all(dir).unwrap();
+}
+
 fn empty_point_table(base: &Path) {
     let rdb = base.join("Data01/rdb");
     fs::create_dir_all(&rdb).unwrap();

@@ -258,6 +258,31 @@ fn check_status(c: &ApuCheck, previous: &[ApuCheck]) -> &'static str {
     }
 }
 
+/// Packed indices are local to each station, even when the same tag occurs elsewhere.
+pub fn station_tags(root: &Path, station: &str) -> anyhow::Result<analysis::TagMap> {
+    let number = station
+        .strip_prefix("Data")
+        .and_then(|v| v.parse::<u8>().ok())
+        .and_then(|n| n.checked_sub(1))
+        .ok_or_else(|| anyhow::anyhow!("invalid station {station}"))?;
+    let catalog = parse_station_directory(root, number, None)?;
+    let mut tags = analysis::TagMap::new();
+    for p in catalog.points {
+        let id = u32::from(p.packed_index);
+        let old = tags.insert(
+            id,
+            analysis::TagInfo {
+                tag: p.tag,
+                comment: p.comment.unwrap_or_default(),
+                engineering_low: p.engineering_low,
+                engineering_high: p.engineering_high,
+            },
+        );
+        anyhow::ensure!(old.is_none(), "duplicate station point index #{id}");
+    }
+    Ok(tags)
+}
+
 fn check_algorithms(
     root: &Path,
     report: &ApuReport,
@@ -306,28 +331,7 @@ fn check_algorithms(
                 }),
             );
         }
-        let tags = station
-            .strip_prefix("Data")
-            .and_then(|s| s.parse::<u8>().ok())
-            .and_then(|n| n.checked_sub(1))
-            .and_then(|n| parse_station_directory(root, n, None).ok())
-            .map(|catalog| {
-                catalog
-                    .points
-                    .into_iter()
-                    .map(|p| {
-                        (
-                            u32::from(p.packed_index),
-                            analysis::TagInfo {
-                                tag: p.tag,
-                                comment: p.comment.unwrap_or_default(),
-                                engineering_low: p.engineering_low,
-                                engineering_high: p.engineering_high,
-                            },
-                        )
-                    })
-                    .collect::<analysis::TagMap>()
-            });
+        let tags = station_tags(root, station).ok();
         let lint = analysis::lint(&d.document, tags.as_ref());
         let warned = lint.iter().any(|l| l.severity == analysis::Severity::Warn);
         checks.add(

@@ -201,6 +201,28 @@ snet project verify C:\DCS\CS01_new --baseline C:\DCS\CS01 --output json
 - 单次编辑的 stdout 保持原格式，验证输出到 stderr，JSON 模式增加一行含 `verification` 的对象。批量报告、`diff.json` 和 HMI 副本响应包含验证结果。新增校验或解析错误、算法结构检查失败、回归失败会标记 `fail`。单次 CLI 返回非零并保留诊断副本，批量包禁止导出，可先预览查看详情。
 - 逐项查看 `checks`。既有问题和审计发现需复核，缺少用例或检查条件显示 `skipped`。算法源变化提示 `pending`，仍需在 UWin 编译、保存并人工复核。自动验证不编译、不下装，也不证明现场运行安全。
 
+### 从 FBD 生成离线回归用例
+
+`apu generate-tests` 从已审核的原工程生成外部 JSON 用例。默认只预览，可用 `--data-directory Data01` 或 `--pou CALC` 精确筛选，用 `--system-dir` 指定块库。下面示例假设 `C:\Tests` 已存在，`CS01_baseline` 尚不存在。
+
+```powershell
+snet apu generate-tests C:\DCS\CS01 --output json
+snet apu generate-tests C:\DCS\CS01 --max-cases 32 --out C:\Tests\CS01_baseline
+$env:SNET_APU_TEST_DIR = 'C:\Tests\CS01_baseline'
+snet project verify C:\DCS\CS01_new --baseline C:\DCS\CS01 --output json
+Remove-Item Env:SNET_APU_TEST_DIR
+```
+
+每个站用自己的点表，每个 FBD 程序隔离运行。输入从有效引脚和连线提取，程序间输入按外部值采样。生成器探索布尔组合、模拟量量程、比较器常量两侧和跨扫描周期的变化。每程序默认最多尝试 32 个场景（可设 3 到 128），通常观察 4 次扫描，按常量 TON 延时延长到最多 64 次。过大的采样任务会缩减或跳过。各扫描时刻的记录点输出写入 `expect`，导出前用原模拟器重新回放。
+
+程序内既读又写的点仅在启动时赋初值。生成器尝试 0 和 1 两组初态，含这类点的场景先运行两个额外的程序周期，再比较输出。输入事件不会强制覆盖反馈点。测试文件的 `snet_baseline.feedback` 和 `warmup_scans` 记录这两项设置。未实际赋值的输出不能靠初值通过检查。
+
+同站的报警状态和质量属性按独立的布尔输入采样。对使用这些属性的程序，`apu sim` 和 `apu test` 可通过 `TAG.ALARM`、`TAG.QUALITY` 给定 0 或 1，TAG 替换为实际位号。缺少本地点或指向其他站时不猜测绑定。AVLMT 支持离线限幅、变化速率和状态滞区模拟。生成器也比较块内 Q、QS，`apu test` 可用 `CALC:#1.out2` 指定块 1 的第二个输出。模型假设每秒变化量按执行周期折算，速率约束后应用上下限，组合约束与亚秒计时仍待独立对照。
+
+先看测试根目录的 `generation.json`。其中 `file` 指向按站分组的 `apu test` 文件，`skipped`、`omitted`、`notes` 记录缺少的条件、未收录场景和假设。无可靠用例时命令失败。测试目录必须在工程外，不能覆盖旧版本。测试含工程信息，放在受控的本机目录，不提交到仓库。
+
+回归能发现样本上的行为变化。未建模块、没有可观测输出的程序和缺少点表的站可能没有用例。工艺正确性、跨程序交互、真实闭环与联锁安全需要额外验证。修改目标行为时先人工复核差异，再决定是否建立新基线。
+
 ## 算法 / APU（程序、块、子程序）
 
 ```powershell

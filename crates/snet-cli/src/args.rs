@@ -542,7 +542,7 @@ pub enum SnetApuCommand {
     ///
     /// A cycle-by-cycle evaluator for the logic around the controllers: selectors, ratios, clamps,
     /// alarms, filters, accumulators, motor/valve command logic. Modelled as the vendor texts describe: MOVE
-    /// ALGFX AND6 OR6 MULADD MUX5 CMPR TON DELAY SUMX LTCH, PID1 (the controller algorithm), DVDRV (manual mode) and
+    /// ALGFX AND6 OR6 MULADD MUX5 CMPR TON DELAY SUMX LTCH AVLMT (offline model), PID1 (the controller algorithm), DVDRV (manual mode) and
     /// function-block instances such as MotorA. NOT modelled (outputs are unknown, shown as `?`, and propagate):
     /// Blocks outside the modelled list. There is no plant: a PID output does not move PV.
     /// TON PT counts cycles.
@@ -601,6 +601,27 @@ pub enum SnetApuCommand {
         /// Also write the samples as CSV.
         #[arg(long, value_name = "FILE")]
         export: Option<PathBuf>,
+    },
+
+    /// Simulate station FBD programs separately and freeze sampled behavior as apu test JSON.
+    /// Status inputs use TAG.QUALITY / TAG.ALARM. Read/write points get explicit
+    /// initial values and two warmup scans. Preview by default. Only --out creates
+    /// a new suite directory outside the project.
+    GenerateTests {
+        directory: PathBuf,
+        /// Only this station (default: all DataNN stations).
+        #[arg(long)]
+        data_directory: Option<String>,
+        /// Exact program name.
+        #[arg(long)]
+        pou: Option<String>,
+        #[arg(long)]
+        system_dir: Option<PathBuf>,
+        /// Bound the number of attempted scenarios per program (3..128).
+        #[arg(long, default_value_t = 32)]
+        max_cases: usize,
+        #[arg(long)]
+        out: Option<PathBuf>,
     },
 
     /// Run scripted tests of a project's algorithms from a JSON spec file (read-only).

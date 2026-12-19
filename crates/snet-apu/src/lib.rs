@@ -41,6 +41,7 @@ pub mod faceplate;
 pub mod iec;
 pub mod library;
 pub mod modify;
+pub mod regression;
 pub mod render;
 pub mod sim;
 pub mod spec;
