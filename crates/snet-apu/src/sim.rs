@@ -7,7 +7,7 @@
 //!
 //! **What is modelled.** Every block whose behaviour the vendor documents (`Dodef_0.sfb` /
 //! `算法管理器.chm`): `MOVE`, `ALGFX`, `AND6`, `OR6`, `MULADD`, `MUX5`, `CMPR`, `TON`, `DELAY`,
-//! `SUMX`, `LTCH`, `DVDRV` (the paths the project uses, see [`dvdrv`]), `PID1` (see [`pid`]) and **function-block
+//! `SUMX`, `LTCH`, `AVLMT`, `DVDRV` (the paths the project uses, see [`dvdrv`]), `PID1` (see [`pid`]) and **function-block
 //! instances** such as `MotorA` / `ValveD` / `TPr`, which run their body blocks with their own
 //! variables. The semantics are the ones written in those texts, including the defaults of
 //! unconnected pins (`AND6` 1, `MUX5` SEL 1, everything else 0).
@@ -58,6 +58,7 @@ const PID1: u32 = 168;
 const DVDRV: u32 = 169;
 const ALGFX: u32 = 193;
 const SUMX: u32 = 194;
+pub(crate) const AVLMT: u32 = 197;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OrderMode {
@@ -669,6 +670,7 @@ enum Kind {
     Ton,
     Algfx,
     Sumx,
+    Avlmt,
     Dvdrv,
     Pid1,
     /// `条件功能`: `Q = CAS ∧ CND` (THEN), `ELS = CAS ∧ ¬CND` (ELSE).
@@ -705,6 +707,7 @@ fn kind_of(block: &ApuBlock, document: &ApuDocument) -> Kind {
         TON => Kind::Ton,
         ALGFX => Kind::Algfx,
         SUMX => Kind::Sumx,
+        AVLMT => Kind::Avlmt,
         DVDRV => Kind::Dvdrv,
         PID1 => Kind::Pid1,
         COND => Kind::Cond,
@@ -731,6 +734,7 @@ enum State {
     Ton { et: f64 },
     Delay { hist: [f64; 6] },
     Sumx { sum: f64 },
+    Avlmt(Avlmt),
     Ltch { q: [f64; 2] },
     Dvdrv(dvdrv::State),
     Pid(pid::State),
@@ -800,6 +804,8 @@ struct World {
     points: HashMap<u32, f64>,
     /// Points that have a defined value (scenario or a block wrote them).
     defined: HashSet<u32>,
+    /// Only actual output assignments, excluding initial values and stimuli.
+    written: HashSet<u32>,
     defaulted: BTreeSet<u32>,
 }
 
@@ -839,6 +845,7 @@ fn initial_state(kind: Kind) -> State {
         Kind::Ton => State::Ton { et: 0.0 },
         Kind::Delay => State::Delay { hist: [0.0; 6] },
         Kind::Sumx => State::Sumx { sum: 0.0 },
+        Kind::Avlmt => State::Avlmt(Avlmt::default()),
         Kind::Ltch => State::Ltch { q: [0.0; 2] },
         Kind::Dvdrv => State::Dvdrv(dvdrv::State::default()),
         Kind::Pid1 => State::Pid(pid::State::default()),
@@ -1064,6 +1071,7 @@ impl<'a> Scope<'a> {
                     ApuPinKind::RecordPoint => {
                         let skip = kind == Kind::Move && outputs[slot].is_nan();
                         if let (Ok(reference), false) = (u32::try_from(pin.reference), skip) {
+                            world.written.insert(reference);
                             world.points.insert(reference, outputs[slot]);
                             world.defined.insert(reference);
                         }
@@ -1195,6 +1203,48 @@ fn cmpr(a: f64, b: f64) -> [bool; 5] {
     le = a <= b + EPS;
     ge = !lt;
     [gt, ge, ge && le, le, lt]
+}
+
+/// Offline model of AVLMT (algorithm help, section 2.3.1).
+/// DLT is a rate. Apply the hard range after limiting the step. QS combines
+/// the active constraints, with a separate hysteresis band for each bit.
+/// Simultaneous limits and subsecond timing need an independent comparison.
+#[derive(Clone, Debug, Default)]
+struct Avlmt {
+    q: f64,
+    status: u8,
+}
+
+impl Avlmt {
+    fn step(&mut self, pins: &[f64], seconds: f64) -> [f64; 2] {
+        let [_, x, min, max, rate, band, ..] = *pins else {
+            return [f64::NAN; 2];
+        };
+        if ![x, min, max, rate, band].iter().all(|v| v.is_finite()) {
+            return [f64::NAN; 2];
+        }
+        if min > max || rate < 0. || rate > max - min || band < 0. || band > rate {
+            self.q = x;
+            self.status = 15;
+            return [x, 15.];
+        }
+        let step = rate * seconds;
+        let diff = x - self.q;
+        let mut status = 0;
+        for (bit, excess) in [(1, diff.abs() - step), (2, min - x), (4, x - max)] {
+            let active = if self.status != 15 && band > 0. && excess.abs() <= band {
+                self.status & bit != 0
+            } else {
+                excess > 0.
+            };
+            if active {
+                status |= bit;
+            }
+        }
+        self.q = x.clamp(self.q - step, self.q + step).clamp(min, max);
+        self.status = status;
+        [self.q, f64::from(status)]
+    }
 }
 
 fn algfx(fx: f64, in1: f64, in2: f64) -> f64 {
@@ -1383,6 +1433,14 @@ fn execute(
             put(0, q[0]);
             put(1, q[1]);
         }
+        Kind::Avlmt => {
+            let State::Avlmt(limiter) = state else {
+                unreachable!("AVLMT state")
+            };
+            let [q, qs] = limiter.step(ins, cycle_seconds);
+            put(0, q);
+            put(1, qs);
+        }
         Kind::Algfx => {
             let get = |i: usize| ins.get(i).copied().unwrap_or(f64::NAN);
             put(0, algfx(get(1), get(2), get(3)));
@@ -1555,6 +1613,35 @@ pub fn simulate(request: &SimRequest<'_>) -> Result<SimResult> {
         }
         found
     };
+    if uses(Kind::Algfx) {
+        for prog in &progs {
+            let invalid: Vec<_> = prog
+                .scope
+                .pou
+                .blocks
+                .iter()
+                .filter(|b| {
+                    b.type_id == ALGFX
+                        && !prog.scope.wires.contains_key(&(b.index, 1))
+                        && b.inputs.get(1).is_some_and(|p| {
+                            p.kind == ApuPinKind::Constant
+                                && !p.negated
+                                && p.value.is_some_and(|fx| !(1..=12).contains(&(fx as i64)))
+                        })
+                })
+                .map(|b| b.index)
+                .collect();
+            if !invalid.is_empty() {
+                notes.push(format!(
+                    "{}: ALGFX constant FX outside 1..12, simulated as zero at blocks {invalid:?}",
+                    prog.scope.pou.name
+                ));
+            }
+        }
+    }
+    if uses(Kind::Avlmt) {
+        notes.push("AVLMT offline model: initial Q=0, DLT per second, hard bounds after rate limiting, QS hysteresis per bit. Combined limits and timing unverified.".into());
+    }
     if uses(Kind::Delay) {
         notes.push(format!(
             "DELAY: Q1 modelled as {}",
@@ -1644,6 +1731,7 @@ pub fn simulate(request: &SimRequest<'_>) -> Result<SimResult> {
     let mut world = World {
         points: request.initial.iter().copied().collect(),
         defined: request.initial.iter().map(|(p, _)| *p).collect(),
+        written: HashSet::new(),
         defaulted: BTreeSet::new(),
     };
     let mut events = request.events.clone();
@@ -1770,7 +1858,7 @@ pub fn simulate(request: &SimRequest<'_>) -> Result<SimResult> {
                 .map(|(_, watch)| {
                     let value = match watch {
                         Watch::Point(reference) => {
-                            if !world.defined.contains(reference) {
+                            if !world.written.contains(reference) {
                                 undefined_watches.insert(point_name(request.tags, *reference));
                             }
                             world.points.get(reference).copied().unwrap_or(0.0)
@@ -1837,6 +1925,67 @@ fn variable_value(scope: &Scope<'_>, name: &str) -> Option<f64> {
         }
     }
     None
+}
+
+/// Give station-local status pins their own inputs. A status is neither an AV
+/// nor a constant. No status is inferred from a live point or a different station.
+pub fn status_tags<'a>(
+    tags: &'a TagMap,
+    document: &ApuDocument,
+    station: &str,
+) -> Result<std::borrow::Cow<'a, TagMap>> {
+    use crate::faceplate::PointAttribute;
+    let mut out = std::borrow::Cow::Borrowed(tags);
+    let Some(local) = station
+        .strip_prefix("Data")
+        .and_then(|s| s.parse::<u8>().ok())
+        .and_then(|n| n.checked_sub(1))
+        .filter(|n| *n < 63)
+    else {
+        return Ok(out);
+    };
+    for pin in document
+        .pous
+        .iter()
+        .flat_map(|p| &p.blocks)
+        .flat_map(|b| &b.inputs)
+    {
+        if pin.kind != ApuPinKind::RecordPoint {
+            continue;
+        }
+        let Ok(id) = u32::try_from(pin.reference) else {
+            continue;
+        };
+        if id >> 28 != 0 || ((id >> 16) & 63) != u32::from(local) || out.contains_key(&id) {
+            continue;
+        }
+        let suffix = match PointAttribute::from_number((id >> 22) as u8) {
+            PointAttribute::AlarmState => "ALARM",
+            PointAttribute::QualityStamp => "QUALITY",
+            _ => continue,
+        };
+        let Some(base) = tags
+            .get(&(id & 0xffff))
+            .filter(|v| !v.tag.trim().is_empty())
+        else {
+            continue;
+        };
+        let tag = format!("{}.{suffix}", base.tag);
+        ensure!(
+            !tags.values().any(|v| v.tag.eq_ignore_ascii_case(&tag)),
+            "ambiguous status tag {tag}"
+        );
+        out.to_mut().insert(
+            id,
+            crate::analysis::TagInfo {
+                tag,
+                comment: format!("InfoID 0x{id:08X}"),
+                engineering_low: Some(0.),
+                engineering_high: Some(1.),
+            },
+        );
+    }
+    Ok(out)
 }
 
 /// Case-insensitive `tag -> packed index` lookup over a point table.

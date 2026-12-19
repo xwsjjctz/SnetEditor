@@ -802,8 +802,14 @@ fn sim_apu(
         .map(|c| c.base_cycle_ms)
         .filter(|ms| *ms > 0)
         .ok_or_else(|| anyhow::anyhow!("the project has no base cycle"))?;
-    let base_tags: TagMap = load_apu_tag_map(directory)
-        .ok_or_else(|| anyhow::anyhow!("the point table is needed to name record points"))?;
+    let station = dataset.directory.split('/').next().unwrap_or_default();
+    let station_tags: TagMap = if station == "Cfg" {
+        load_apu_tag_map(directory)
+            .ok_or_else(|| anyhow::anyhow!("the point table is needed to name record points"))?
+    } else {
+        snet_engineering::verification::station_tags(directory, station)?
+    };
+    let base_tags = snet_apu::sim::status_tags(&station_tags, &dataset.document, station)?;
     // `--pou <子程序>`: run the subprogram on its own in a generated one-instance program.
     let harness = subprogram_harness(&dataset.document, &base_tags, pou_filters)?;
     let (document, tags, pou_filters, defaults) = match &harness {
@@ -815,7 +821,7 @@ fn sim_apu(
         ),
         None => (
             &dataset.document,
-            &base_tags,
+            base_tags.as_ref(),
             pou_filters.to_vec(),
             Vec::new(),
         ),

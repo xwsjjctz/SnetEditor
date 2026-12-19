@@ -146,9 +146,11 @@ FBD 的连线优先于单个引脚显示的未连接状态。
 ## 从 UWin FBD 生成回归基线
 
 - 修改前对已审核的原工程执行 `snet apu generate-tests <ORIGINAL> --output json` 预览。按需用 `--data-directory Data01 --pou CALC` 精确筛选，`--system-dir <SYSTEM>` 提供块库，`--max-cases 32` 限制每个程序的候选数（3 到 128）。
-- 确认要保存时加 `--out <NEW_TEST_DIR>`。目标须位于原工程外且尚不存在，父目录应已存在。保存的用例和 `generation.json` 含工程信息，留在本机，不入库。检查其中 `skipped`、`omitted`、`notes` 和实际用例数。不能把跳过的程序算作覆盖。
+- 确认要保存时加 `--out <NEW_TEST_DIR>`。目标须位于原工程外且尚不存在，父目录应已存在。保存的用例和 `generation.json` 含工程信息，留在本机，不入库。检查其中 `skipped`、`omitted`、`notes` 和实际用例数。不能把跳过的程序算作覆盖。若 `notes` 提醒所有输出恒定或 ALGFX 的常量 FX 超出模型范围，先核对所选功能和输入是否能触发逻辑，不能仅凭回放通过认定功能已验证。
 - 仅对能解析的站级 FBD PROGRAM 单独仿真。按站取点表，有效连线优先，采样布尔组合、量程和比较阈值、输入变化与延时复位。缺少点表、块行为未知、输出未赋值等情况会跳过程序或用例。跨程序输入按外部刺激处理。
 - 设置 `$env:SNET_APU_TEST_DIR = '<NEW_TEST_DIR>'` 后再编辑，或运行 `snet project verify <COPY> --baseline <ORIGINAL> --output json`。可按报告中的相对路径用 `snet apu test <COPY> <SPEC> --data-directory Data01` 单独回放。不同工程分别管理基线，切换后更新或清除环境变量。预期行为变化须先核对需求，不能用修改后的结果自动覆盖旧预期。
+- 同站记录点的属性 4、5 可作为独立的 `TAG.ALARM`、`TAG.QUALITY` 输入，在 `apu sim`、`apu test` 中按 0/1 给定。仅对工程引用的属性建立映射。不能用同号的其他站点或实时值代替，缺少绑定必须检查报告。
+- 同一程序读写的点只在开始时赋初值，测试文件的 `snet_baseline.feedback` 和 `warmup_scans` 标明这些点及预运行次数。用例从 0 或 1 起步，预运行两个程序周期再断言，未写出的输出仍会被拒绝。`apu test` 的 `expect[].point` 和 `watch` 可用 `程序名:#块号.out序号`（从 1 开始）。生成器对 AVLMT 的 Q、QS 也做断言。AVLMT 的时序及组合限幅假设见 [块语义](references/pin-tables.md)。
 - 自动基线只记录原仿真行为。联锁要求、工艺约束、闭环模型和安全验收仍需独立定义。不会操作控制器。
 
 ## 工程副本交付
