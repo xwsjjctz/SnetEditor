@@ -6,11 +6,40 @@ use snet_engineering::{
     algorithms::model::default_system_dir, history_analysis::Options, index::ProjectIndex,
 };
 
+/// A capability is a public leaf command, not an authorization or a data coverage guarantee.
+/// Use the executable's own clap tree so nested and flattened commands cannot drift.
+fn capabilities() -> Vec<String> {
+    use clap::CommandFactory;
+
+    fn visit(command: &clap::Command, prefix: &str, out: &mut Vec<String>) {
+        for child in command.get_subcommands() {
+            if child.is_hide_set() || child.get_name() == "help" {
+                continue;
+            }
+            let name = format!("{prefix}{}", child.get_name());
+            if child.has_subcommands() {
+                visit(child, &format!("{name}."), out);
+            } else {
+                out.push(name);
+            }
+        }
+    }
+
+    let mut names = Vec::new();
+    visit(&crate::args::Cli::command(), "", &mut names);
+    names.sort_unstable();
+    names
+}
+
 pub fn version(json: bool, output: OutputFormat) -> Result<()> {
     let build = env!("SNET_BUILT").parse::<i64>()?;
-    let info = json!({"version":env!("CARGO_PKG_VERSION"),"commit":env!("SNET_COMMIT"),
-        "built_at":chrono::DateTime::from_timestamp(build,0),"schema_version":1,
-        "capabilities":["project.batch","project.verify","pid.analyze","motor.diagnose","capture.summary","history.plot","project.snapshot","project.diff","trace","project.index","project.current","project.versions","project.match","project.audit","pic.find","pic.scene","pic.hit","pic.select","pic.annotate","pic.context","project.profile","pic.patterns","pic.similar","pic.atlas","pic.bindings","pic.devices","pic.conventions","pic.diff","pic.layout","pic.topology","pic.clusters","pic.preview","pic.template.extract","pic.template.plan","process.graph","process.knowledge.init","process.knowledge.check","history.analyze","history.quality","history.compare","pic.edit","history.config-edit","project.hardware-edit"]});
+    let info = json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "commit": env!("SNET_COMMIT"),
+        "built_at": chrono::DateTime::from_timestamp(build, 0),
+        "schema_version": 1,
+        "capabilities": capabilities(),
+    });
     emit(Ok(info), if json { OutputFormat::Json } else { output })
 }
 

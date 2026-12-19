@@ -1,9 +1,8 @@
 # 工程诊断速查
 
-先运行技能内的 `scripts/resolve-snet.ps1`。以下 PowerShell 示例假定当前目录是仓库根目录，工程和抓包路径由调用方提供。可用 `$env:SNET_UWIN_SYSTEM` 指向本机块库及单位表目录。
+沿用[入口](../SKILL.md)按任务选好的 `$snet`。以下 PowerShell 示例中的工程和抓包路径由调用方提供。可用 `$env:SNET_UWIN_SYSTEM` 指向本机块库及单位表目录。
 
 ```powershell
-$snet = & .\.agents\skills\snet\scripts\resolve-snet.ps1
 & $snet version --json
 $project = Join-Path $HOME 'Documents\projects\CS01'
 $root = Split-Path $project

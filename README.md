@@ -286,7 +286,7 @@ snet pic context CS01 --picture Data63/P_MAIN --at "470,602" --output json
 ```
 
 `context` 也接受 `--object` 或 `--tag`，将对象子树、祖先、附近图元与索引证据分开。空间命中不代表运行时可见、操作目标或管线连通。
-`pic edit` 支持 `move_object`、`move_objects`、`add_shape` 和 `restyle`；仅实验副本，未与厂商存盘核对。见[框选与布局示例](.agents/skills/snet/references/workflows.md)。
+`pic edit` 支持 `move_object`、`move_objects`、`add_shape` 和 `restyle`；仅实验副本，未与厂商存盘核对。见[框选与布局示例](.agents/skills/snet/references/pictures.md)。
 
 ### 陌生工程：先看画法，再核对绑定
 
@@ -302,7 +302,7 @@ snet pic diff CS01 CS02 --picture Data63/P_MAIN --out changes.html
 ```
 
 `pic bindings CS01 --pattern <模板编号>` 对照 `patterns` 返回的同类图形。编号按几何生成，不是设备身份；同形图元可能操作不同对象，颜色映射也不预设运行含义。默认不将未编组的零散图形拼成设备。
-`layout` 只返回建议，不修改工程；`diff` 以同一画面的唯一实例 ID 对齐，不能替代编辑器验收。详见[参数和验证范围](.agents/skills/snet/references/workflows.md)。
+`layout` 只返回建议，不修改工程；`diff` 以同一画面的唯一实例 ID 对齐，不能替代编辑器验收。详见[参数和验证范围](.agents/skills/snet/references/pictures.md)。
 
 ### 从图元到工艺关系（离线）
 
@@ -314,7 +314,7 @@ snet process graph CS01 --picture Data63/P_MAIN --object 231 --depth 2 --out foc
 
 `topology` 分开列出端点接触、T 形分支、边界接近和交叉歧义。`clusters` 为未编组图元提出归属候选，不改变原图。图中的 `pipe_contact` 和 `cluster_member` 不是已核实的工艺关系，`--no-candidates` 可排除这两类边。显示、操作目标、面板与 APU 引用各有独立的边，不能当作物料流向。
 
-`pic preview` 对比假设点值下的多个离线状态；`pic template extract/plan` 提取同画面引用模板并核对替换建议，不实际复制。`process knowledge init/check` 生成和复核独立人工确认文件。新增命令的 `--out` 只在工程目录外新建文件；示例和输入格式见[离线工艺关系与预览](.agents/skills/snet/references/workflows.md#离线工艺关系与预览)。
+`pic preview` 对比假设点值下的多个离线状态；`pic template extract/plan` 提取同画面引用模板并核对替换建议，不实际复制。`process knowledge init/check` 生成和复核独立人工确认文件。新增命令的 `--out` 只在工程目录外新建文件；示例和输入格式见[画面预览](.agents/skills/snet/references/pictures.md)、[工艺关系](.agents/skills/snet/references/process-analysis.md)和[人工确认](.agents/skills/snet/references/knowledge.md)。
 
 ## 写值（显式开启）
 

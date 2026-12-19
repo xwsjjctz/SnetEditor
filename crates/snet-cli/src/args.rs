@@ -70,7 +70,7 @@ pub enum SnetCommand {
     /// Inspect an existing .snetcap file.
     #[command(subcommand)]
     Capture(CaptureCommand),
-    /// Build identity and supported diagnostic capabilities.
+    /// Build identity and supported command paths (dot-separated, without aliases).
     Version {
         #[arg(long)]
         json: bool,

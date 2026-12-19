@@ -1,6 +1,12 @@
 # 离线工程副本编辑
 
+仅在用户明确要求修改离线工程时使用。工程副本命令默认只预览（下文单文件转换另有规则）；`--to <NEW_DIR>` 才写位于源工程之外、尚不存在的新副本，源工程不动（复制或写出期间源文件变化会中止）。单次命令写出后会自动验证并在 stderr 报告，`fail` 时非零退出且副本仅供诊断；多项修改和完整交付用 `project batch`。验证项目、JSON stdout/stderr、失败退出、回滚与交付清单见[验证与交付](validation.md)；算法修改前按 [regression.md](regression.md) 建立外部基线，画面前后核对见 [pictures.md](pictures.md)。
+
+以下 `snet` 代表已选定的 `& $snet`。`<PROJECT>` 等为占位符，`[...]` 表示可选参数，不能原样输入 PowerShell。编辑计划用严格 UTF-8 JSON，按需求挑选操作，不能把示例中的对象编号、站号或所有步骤原样套用。
+
 ### 改工程文件（离线副本实验，非分析）
+
+优先使用专用工程命令。以下单文件工具会直接写输出文件，没有默认预览，必须另选副本中的新路径；它们不是只读排查步骤。
 
 ```powershell
 snet project-file-decode <FILE> out.txt          # 解密成可读文本
@@ -17,7 +23,8 @@ snet project-file-encode --allow-resize <ORIGINAL> out.txt <COPY_FILE>   # 明�
   （定长二进制记录）里。验收时将两份文件一起核对。
 - 写完必须重算 sidecar：`<COPY_FILE>.hash` = 该文件字节的 CRC32-IEEE，**小端 4 字节**
   （`project-file-encode` 会把 CRC32 打出来；`apu inspect` 的 `hash:*` 检查项可复核）。
-- 整目录副本里 `Data01/apu` 与 `Cfg/apu` 各有一份 `CtrlPrjSrc.iec`，改字段时两份都要改。
+- 分清站算法和 `Cfg/apu` 子程序库的作用范围。用专用命令确定要改的文件，不要向同名文件同步套用修改。
+- `project-file-encode` 是手工底层封装，不走单次编辑的 `--to` 流程或自动验证；校验和需自行重算，并用 `project verify` 或 `apu inspect` 人工复查。
 
 **改记录点的工程量程** → `snet project set-range`（默认只预览，`--to` 才写新副本）：
 
@@ -29,8 +36,8 @@ snet project set-range <PROJECT> --data-directory Data01 --range TAG0201:0:15 --
 - 量程在 `dev_v1.db` 记录的转化块：u32 `+0x2C` 启用、f32 `+0x34` 上限、`+0x38` 下限；旧 `dev.db`
   对应 `+0x30/+0x34`，一起改。`_c.db` 按原来是“明文 CRC”还是“文件 CRC”重算，对不上就拒绝写。
 - **只接受转化已启用的点**；启用 / 关闭转化仍在厂商数据库组态里做。`+0x3C/+0x40` 不动。
-- 复制时源工程不能在变（UWin 运行时只会改 `curinfo.db`，现场实测不影响校验）；
-  副本只比源多出这 4 个文件的改动。改完要用厂商工具打开副本核对、编译、下装后控制器才生效。
+- 复制/写出期间源工程不能变化（工具按完整文件清单逐文件校验，包括 `curinfo.db`）；源变化会中止，先停止 UWin 编辑/保存再重试。
+  副本只比源多出这 4 个文件的改动。改完要用 UWin 编辑器打开副本核对、编译后由现场人员处理后续步骤。
 
 **加 / 改记录点和点组** → `snet project edit-points`（默认只预览，`--to` 写新副本）：
 
@@ -158,40 +165,42 @@ snet apu edit <PROJECT> --data-directory Data01 --spec edit.json --to <NEW_DIR> 
 ```json
 { "pou": "PRG001",
   "ops": [
-    {"op": "set_input", "block": 1, "pin": 2, "value": "@TAG0101_SV"},          // 数字=常量, "@TAG"=记录点, null=清空；原有连线会被拆
-    {"op": "delete_block", "block": 2},                                         // 连同碰到它的线；功能块实例（MotorA…）也可删（释放展开单元）
-    {"op": "set_negate", "block": 7, "pin": 3, "negate": true},                 // "output": true 改输出脚
-    {"op": "set_output", "block": 119, "pin": 1, "value": null},                // "@TAG" 绑点 / null 解绑；有线的输出先 unlink
+    {"op": "set_input", "block": 1, "pin": 2, "value": "@TAG0101_SV"},
+    {"op": "delete_block", "block": 2},
+    {"op": "set_negate", "block": 7, "pin": 3, "negate": true},
+    {"op": "set_output", "block": 119, "pin": 1, "value": null},
     {"op": "link",   "from": {"block": 119, "out": 1}, "to": {"block": 200, "pin": 2}},
-    {"op": "unlink", "to": {"block": 200, "pin": 2}},                        // 或 "from": {"block":…, "out":…}
-    {"op": "move_block", "block": 7, "x": 400, "y": 200},                    // 只改版面：相连的线按编辑器几何重画；x=列中线、y=顶，宽≈81、高≈18×引脚数
-    {"op": "move_label", "label": 8800, "x": 20, "y": 15},                  // 注释编号见 apu inspect --pou … --output json 的 labels[].id
-    {"op": "delete_label", "label": 8801},                                  // 删注释；第二个版本计数器 +1（计数器是版本号，只增不减；未经厂商存盘核对）
-    {"op": "set_cycle", "cycles": 20},                                         // 程序周期（基本周期倍数，只能 1/2/5/10/20/50/100）
-    {"op": "set_manual_order", "manual": true},                                // 块执行次序：手动/自动（记录 12 字段 6）
-    {"op": "set_block_order", "block": 5, "position": 0, "manual": true},     // 把块挪到第 N 位执行（只有手动排序程序有意义）
-    {"op": "set_program_tags", "run_enable": "@TAG", "run_time": null} ] }  // 程序控制变量（记录 11 字段 8/7）
+    {"op": "unlink", "to": {"block": 200, "pin": 2}},
+    {"op": "move_block", "block": 7, "x": 400, "y": 200},
+    {"op": "move_label", "label": 8800, "x": 20, "y": 15},
+    {"op": "delete_label", "label": 8801},
+    {"op": "set_cycle", "cycles": 20},
+    {"op": "set_manual_order", "manual": true},
+    {"op": "set_block_order", "block": 5, "position": 0, "manual": true},
+    {"op": "set_program_tags", "run_enable": "@TAG", "run_time": null} ] }
 ```
 
+- `set_input` 数字是常量，`"@TAG"` 是记录点，`null` 清空；有连线时会拆线。`set_output` 绑点或用 `null` 解绑，有线先 `unlink`。`set_negate` 加 `"output":true` 改输出脚。变量示例中的输入读 `VAR_INPUT`/`VAR_TEMP`，输出写 `VAR_OUTPUT`/`VAR_TEMP`，`var` 与 `value` 二选一。
+- `delete_block` 连同关联线一起删除。`move_block` 的 x 是列中线、y 是顶部；注释编号看 `labels[].id`。`set_cycle` 用基本周期的 1、2、5、10、20、50 或 100 倍；`set_block_order` 用于手动排序，位置从 0 起。
 - 块号是 `apu inspect` 的 `#N`，引脚 1 起（输入 1 是 EN，EN 不能接线）。**新块仍用 `add-blocks`**，两者串联
   （先 `edit`，再对它的 `--to` 副本 `add-blocks`）；“在连线中间插块” = 解绑/拆线 + 加块。
 - `link`：新线取最小空闲线号（从 512 起），并给**目标块**换一个新 arith id（记录 15 槽第三字段，ids/entries 各 +1）——与编辑器 2026-11-15 的存盘一致（docs §17.4）；
-  走线折点与编辑器不同（不影响逻辑）。`unlink` / `delete_block` 按编辑器代码同样给下游块换版本并让计数器 **+1**（据样本推断，未经存盘核对）。
+  走线折点与编辑器不同（不影响逻辑）。`unlink` / `delete_block` 同样给下游块换版本并让计数器 **+1**（据样本推断，未经存盘核对）。
 - 引脚/连线记录是 `add-blocks` 逐字节对过编辑器的布局；**删块 / 断线的计数器（记录 15/6、ArithID 段）是按样本文件与报文对照推出来的，没有对编辑器逐字节验证**，
-  所以改完必须在编辑器里打开副本、F9 编译；`apu inspect` 的 `compiled_source` 在编译前会是 **fail**（预期）。
+  所以改完必须在编辑器里打开副本、F9 编译；`apu inspect` 的 `compiled_source` 在编译前会是 **fail**（预期）。自动验证在算法源变化时会把该观测值报为 `pending`，仍需编译后复查，见[验证与交付](validation.md)。
 - 改前先用 `snet apu lint` / `apu xref` 看清影响面（谁读写这个点、哪些块是转手）；改后用 `apu inspect` 核对哈希、
   `arith_counts`、`links`、`block_slots`，再 `apu lint` 复查，最后用 `apu diff` 证明副本只改了该改的。
   细节与实例见本机内部笔记 §12（不入 Git）；删除 / 计数器 / 排序的依据见本机内部笔记（不入 Git）。
 - **未与厂商存盘核对（只用于实验副本）** 的 op / 字段：`delete_block`、`unlink`、`delete_label`、`set_cycle`、`set_manual_order`、`set_block_order`、
-  `set_program_tags`、`{"var": …}` 变量绑定、`"scope": "library"`、`"bump_pin_edits": true`。命令输出（文本里的 `UNVERIFIED` 行、JSON 的
-  `unverified_operations` / `verified_against_vendor`）会列出这次用到了哪几个，库的 `note:` 告警照常打印。示例：
+  `set_program_tags`、变量绑定（`set_input` 的 `{"var": …}`、`set_output` 的 `"var"`，输出标为 `set_input(var)` / `set_output(var)`）、`"scope": "library"`（输出 `scope: library`）、`"bump_pin_edits": true`。命令输出（文本里的 `UNVERIFIED` 行、JSON 的
+  `unverified_operations` / `verified_against_vendor`）会列出这次用到了哪几个，本次未用到时 JSON 的 `verified_against_vendor` 可为 true；库的 `note:` 告警照常打印。示例：
 
   ```json
   { "pou": "PRG001",
     "ops": [
-      {"op": "set_input",  "block": 3, "pin": 2, "value": {"var": "TMP1"}},      // 输入脚读 VAR_INPUT / VAR_TEMP 变量（对象 {"var": 名字}，不是 "@TAG"）
-      {"op": "set_output", "block": 2, "pin": 1, "var": "TMP1"},                 // 输出脚写 VAR_OUTPUT / VAR_TEMP 变量（与 "value": "@TAG" 二选一）
-      {"op": "set_cycle", "cycles": 20},                                         // 基本周期倍数，只能 1/2/5/10/20/50/100
+      {"op": "set_input",  "block": 3, "pin": 2, "value": {"var": "TMP1"}},
+      {"op": "set_output", "block": 2, "pin": 1, "var": "TMP1"},
+      {"op": "set_cycle", "cycles": 20},
       {"op": "set_block_order", "block": 5, "position": 0, "manual": true} ] }
   ```
 
@@ -212,9 +221,8 @@ snet apu edit <PROJECT> --data-directory Data01 --spec edit.json --to <NEW_DIR> 
 
 - **默认只预览**；`--to <NEW_DIR>` 才写一个**新**目录（不能已存在、不能在源工程里面；原工程永远不动，复制后会逐文件校验）。
 - `--spec` 是 UTF-8 JSON（可带 BOM），`{"ops": [...]}` 按顺序执行，后一个操作看得到前一个的结果；字段拼错 / 多余会直接报错。
-- 文本输出一律带 `note:` 告警和一行 `未与厂商存盘核对 (verified_against_vendor: false)`；`--output json` 的顶层有 `command` / `mode`（`preview|written`）/
-  `verified_against_vendor: false` / `output` / `warnings`。**这些告警必须转述给用户**，不要只报“成功”。
-- 写出后的下一步一律是：用厂商工具打开副本核对、需要时编译，再与原工程 diff；没做完这一步别把副本交给现场。
+- 文本输出带 `note:` 告警和一行 `未与厂商存盘核对 (verified_against_vendor: false)`；`--output json` 顶层带 `mode`（`preview|written`）和 `verified_against_vendor: false`，并各有 `warnings` / `output` / `next_steps` 等字段（多数另有 `command`；`apu structure` 等结构略有不同，以实际输出和 `--help` 为准）。**这些告警必须转述给用户**，不要只报“成功”。
+- 单次命令带 `--to` 写出后会自动验证并在 stderr 输出 `verification`（见[验证与交付](validation.md)）；验证 `fail` 时非零退出，副本仅供诊断。写出后的下一步一律是：用 UWin 编辑器打开副本核对、需要时编译，再与原工程 diff；没做完这一步别把副本交给现场。
 
 **工程 / 站点生命周期** → `snet project station` / `snet project new`（`snet_protocol::project_ops`）：
 
@@ -305,7 +313,7 @@ snet apu structure <PROJECT> --library --spec struct.json [--to <NEW_DIR>]      
 
 - `--data-directory` 与 `--library` 二选一。`move_program` 给 `to_index`（从 0 起）/ `before` / `after` 三者之一；`delete_group` 的组里还有成员时拒绝，除非 `delete_members: true`（子程序组加 `"subprogram": true`）；
   被调用的子程序不能改名、有实例的不能删；删程序会释放它的运行单元。
-- 只动 `CtrlPrjSrc.iec(.hash)` 与 `ArithID.def(.hash)`；**编译产物（`structctl.db`、`eng0000*.prj*`）还是旧的**，所以 `apu inspect` 的 `compiled_source` 在编辑器里重新编译前是 fail（预期）。
+- 只动 `CtrlPrjSrc.iec(.hash)` 与 `ArithID.def(.hash)`；**编译产物（`structctl.db`、`eng0000*.prj*`）还是旧的**，所以 `apu inspect` 的 `compiled_source` 在编辑器里重新编译前是 fail（预期；自动验证在算法源变化时报告为 `pending`，见[验证与交付](validation.md)）。
   下装前必须在编辑器里打开、检查程序树、F9。
 
 **画面（程序级）** → `snet pic edit`（`snet_protocol::picture_edit::PictureProject`）：
@@ -330,7 +338,7 @@ snet pic edit <PROJECT> --spec pic.json [--data Data63] [--to <NEW_DIR>]
   `delete_picture` 默认检查别的画面里还有没有“打开 / 关闭这张画面”的动作（有就打印告警，仍然会删）；`rename_picture` 默认同步改这些动作和 `PicProject.cfg` 里的引用。
 - 预览列出会写 / 会删的文件（`.pic` `.dtx` `.wtx`、`PicGroup.cfg`、`PicProject.cfg` + `.tmp`）；`--to` 得到的是整个工程的副本，只有这些文件不同。
   对象级编辑支持克隆、属性、链接和事件，操作均未与厂商存盘核对；`new_picture` 新建的是空画面，之后在画面编辑器里画。画好后用 `pic render` 出前后对比图。
-- 画面里按位号写的 `"TAG.AV"` 链接不会随点改名更新。用 [project batch](batch.md) 排列点表、算法和画面步骤，显式修改链接并复查残留。打开画面的目标用 `set_popup_target`，赋值目标用 `set_event_target`。
+- 画面里按位号写的 `"TAG.AV"` 链接不会随点改名更新。用 [project batch](batch.md) 排列点表、算法和画面步骤，显式修改链接并复查残留。打开画面的目标用 `set_popup_target`，赋值目标用 `set_event_target`。画面前后核对见 [pictures.md](pictures.md)，写出后的自动验证和交付见[验证与交付](validation.md)。
 
 **对比改前改后** → `snet apu diff`（只读）：
 
