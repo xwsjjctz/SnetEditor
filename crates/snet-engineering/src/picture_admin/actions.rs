@@ -12,6 +12,10 @@ use snet_protocol::{
     picture_runtime::{Link, LinkRule, ScriptType},
 };
 
+mod layout;
+pub(crate) use layout::validate_moves;
+pub use layout::{ShapeSpec, StyleSpec};
+
 fn default_true() -> bool {
     true
 }
@@ -152,6 +156,35 @@ pub enum PicOp {
         /// Assignment method: `preset` (default), `add`, `sub`, `mul`, `div`, `and`, `or`,
         /// `xor`, `not`.
         method: Option<String>,
+    },
+    /// Move one object (and its subtree) by `(dx, dy)` pixels. `object` must be a unique
+    /// instance id; the picture root and canvas are refused.
+    MoveObject {
+        picture: String,
+        object: u32,
+        dx: f64,
+        dy: f64,
+    },
+    /// Move several disjoint objects by the same `(dx, dy)`. Duplicate ids and
+    /// ancestor/descendant pairs are refused.
+    MoveObjects {
+        picture: String,
+        objects: Vec<u32>,
+        dx: f64,
+        dy: f64,
+    },
+    /// Add a rect / ellipse / line / text shape under `parent` (default: the picture canvas).
+    AddShape {
+        picture: String,
+        #[serde(default)]
+        parent: Option<u32>,
+        shape: ShapeSpec,
+    },
+    /// Restyle one unique instance id through the library `Style` properties.
+    Restyle {
+        picture: String,
+        object: u32,
+        style: StyleSpec,
     },
 }
 
@@ -430,6 +463,28 @@ pub fn apply_pic_op(project: &mut PictureProject, op: &PicOp) -> Result<(String,
                 report.warnings,
             )
         }
+        PicOp::MoveObject {
+            picture,
+            object,
+            dx,
+            dy,
+        } => layout::translate(project, picture, &[*object], *dx, *dy)?,
+        PicOp::MoveObjects {
+            picture,
+            objects,
+            dx,
+            dy,
+        } => layout::translate(project, picture, objects, *dx, *dy)?,
+        PicOp::AddShape {
+            picture,
+            parent,
+            shape,
+        } => layout::add(project, picture, *parent, shape)?,
+        PicOp::Restyle {
+            picture,
+            object,
+            style,
+        } => layout::style(project, picture, *object, style)?,
     })
 }
 
@@ -703,3 +758,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod object_tests;

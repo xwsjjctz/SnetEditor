@@ -54,7 +54,8 @@ $env:SNET_BIN = $snet
 | 识别当前工程和版本 | `project current`、`project versions`、`project match`；区分最近编辑、运行时缓存活动与控制器实际观测，不把任一线索单独当作当前运行工程。 |
 | 点、通道、逻辑和影响范围 | `project inspect`、`project hardware --channels`、`apu inspect/lint/xref`、`trace`；区分工程静态数据、离线计算和现场实测。 |
 | PID、设备面板 | 优先 `apu faceplates` 获取已解析面板模型，再结合 `apu inspect`、`xref` 和 [引脚表](references/pin-tables.md)；不要重复手工推导已有模型。 |
-| 画面和点的引用 | `pic find` 搜索引用；`pic props/render` 读取属性与预览；画面修改使用 `pic edit` 的对象或画面操作，均仅实验副本。 |
+| 新工程、画风不一致、设备候选 | 先 `project profile` 和 `pic conventions` 看本工程的风格、色表和动作。用 `pic patterns/atlas` 盘点模板，`pic similar` 从一个实例反查，`pic bindings` 对照绑定，`pic devices` 只列候选。详见[跨工程画面分析](references/workflows.md)。 |
+| 画面定位、布局和点的引用 | 已知位号用 `pic find`；已知画面用 `pic annotate/scene`，按位置 `pic hit/select`，再用 `pic context` 核对对象、位号和面板。`pic edit` 的移动、新增图形、样式及其他编辑仅用于实验副本。 |
 | 历史趋势、质量和比较 | `history info/query/analyze/quality/compare`；确认时间范围、时区、数据来源及缺失区间。 |
 | 操作记录、系统事件 | `events info/query`；时间异常时核查控制器时钟和采集时间。 |
 | 打印 FBD | `apu render`；接线解释先看 [引脚表](references/pin-tables.md)，复杂 POU 可用 `scripts/fbd-dump.mjs`。 |
@@ -116,8 +117,14 @@ $env:SNET_BIN = $snet
 FBD 的连线优先于单个引脚显示的未连接状态。
 解释引脚前查看 [引脚表](references/pin-tables.md)。
 
-画面引用先用 `pic find` 定位，
-再用 `pic props` 和 `pic render` 核查对象与外观。
+先用 `version --json` 确认所需命令可用。不同工程甚至不同画面不要沿用位号后缀、颜色和设备语义。图形模板只说明几何结构相似，不能确定设备、状态、管线方向或操作目标。在 `pic context`、`trace` 和程序引脚中交叉核对。看 `coverage.warnings`、`truncated` 和缺失值，不能把未解析项当作没有绑定。
+`pic layout` 只建议按指定 ID 对齐或排布，输出的 `spec` 不自动执行；`pic diff` 比较原工程与副本同一画面的对象差异，另可输出 HTML。未识别或有歧义的实例单独核实。
+
+工艺关系与离线复核：用 `pic topology` 区分端点、分支和交叉，`pic clusters` 查未编组候选，`process graph` 追显示、控制、面板与 APU 证据。用 `--no-candidates` 排除几何边。`pic preview` 比较假设点值，未知不判正常；`pic template extract/plan` 只提取与核对同画面复用建议。仅将用户明确确认的关系填入工程外的 `process knowledge init` 文件，先 `process knowledge check` 再传给 `process graph --knowledge`。工程变更后重新复核。输入格式、用例与限制见[离线工艺关系与预览](references/workflows.md#离线工艺关系与预览)。
+
+画面引用先用 `pic find` 定位。按截图查找时先核实画面键和原始画布尺寸，换算为画面像素。
+用 `pic annotate` 对照编号，`pic hit` 列出重叠对象，`pic select` 框选候选，`pic context` 按坐标、唯一实例 ID 或位号核对。把父子关系、邻近图元、点引用分开，不把交叉管线或邻近文字当作已确认工艺关系。
+用 `pic props` 和 `pic render` 核查对象与外观。只改布局时，`move_object`、`move_objects`、`restyle` 用唯一数字 ID，`add_shape` 可加基础图形；父子不要重复移动。预览和副本均需复查原链接、事件及控件。
 `pic edit` 可操作画面及对象的部分属性、链接和事件；
 具体支持范围和限制见 [只读工作流](references/workflows.md)
 及 [副本编辑](references/editing.md)。

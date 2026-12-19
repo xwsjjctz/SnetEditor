@@ -13,7 +13,7 @@
 
 mod eval;
 mod files;
-mod json;
+use snet_engineering::picture_scene::json;
 mod model;
 mod resolve;
 

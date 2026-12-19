@@ -370,12 +370,81 @@ pub fn kind_name(kind: u32) -> &'static str {
     }
 }
 
+/// Absolute object box (`x`, `y`, `w`, `h`), after inheriting omitted values from the parent.
 #[derive(Clone, Copy, Debug, Default)]
-struct Geometry {
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
+pub struct Geometry {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+impl Geometry {
+    /// Omitted x/y/w/h inherit the parent's value.
+    pub fn inherit(object: &PictureObject, parent: Geometry) -> Geometry {
+        Geometry {
+            x: object.number(1).unwrap_or(parent.x),
+            y: object.number(2).unwrap_or(parent.y),
+            w: object.number(3).unwrap_or(parent.w),
+            h: object.number(4).unwrap_or(parent.h),
+        }
+    }
+}
+
+/// Line end points `[x1, y1, x2, y2]` (7:1000..1003). The editor omits a coordinate that it
+/// can rebuild: the other end ± the box size (7:3 / 7:4) in the direction of 7:16 (degrees,
+/// counter-clockwise with y up — 90 points up the screen). Without that, fall back to the box.
+pub fn line_ends(object: &PictureObject, g: Geometry) -> [f64; 4] {
+    let [x1, y1, x2, y2] = [1000, 1001, 1002, 1003].map(|id| object.number(id));
+    let angle = object.number(16).unwrap_or(0.0).to_radians();
+    let (dx, dy) = (angle.cos(), -angle.sin());
+    let sign = |v: f64| {
+        if v.abs() < 1e-9 {
+            0.0
+        } else {
+            v.signum()
+        }
+    };
+    let w = object.number(3).unwrap_or(0.0);
+    let h = object.number(4).unwrap_or(0.0);
+    let axis = |a: Option<f64>, b: Option<f64>, size: f64, d: f64, origin: f64| match (a, b) {
+        (Some(a), Some(b)) => (a, b),
+        (None, Some(b)) => (b - sign(d) * size, b),
+        (Some(a), None) => (a, a + sign(d) * size),
+        (None, None) => (origin, origin + sign(d) * size),
+    };
+    let (x1, x2) = axis(x1, x2, w, dx, g.x);
+    let (y1, y2) = axis(y1, y2, h, dy, g.y);
+    [x1, y1, x2, y2]
+}
+
+/// Vertices of a polyline/polygon: `7:1000` count, `1001+i` x, `1256+i` y.
+pub fn polygon_vertices(object: &PictureObject) -> Vec<[f64; 2]> {
+    let count = object.number(1000).unwrap_or(0.0);
+    // The x fields end at 1255, just before the y fields start.
+    if count.fract() != 0.0 || !(1.0..=255.0).contains(&count) {
+        return Vec::new();
+    }
+    (0..count as u32)
+        .map(|i| {
+            [
+                object.number(1001 + i).unwrap_or(0.0),
+                object.number(1256 + i).unwrap_or(0.0),
+            ]
+        })
+        .collect()
+}
+
+/// Vertices of a triangle: `1000+i` x, `1003+i` y for three points.
+pub fn triangle_vertices(object: &PictureObject) -> Vec<[f64; 2]> {
+    (0..3)
+        .map(|i| {
+            [
+                object.number(1000 + i).unwrap_or(0.0),
+                object.number(1003 + i).unwrap_or(0.0),
+            ]
+        })
+        .collect()
 }
 
 struct Renderer<'a> {
@@ -484,33 +553,6 @@ impl Renderer<'_> {
         ))
     }
 
-    /// Line end points `[x1, y1, x2, y2]` (7:1000..1003). The editor omits a coordinate that it
-    /// can rebuild: the other end ± the box size (7:3 / 7:4) in the direction of 7:16 (degrees,
-    /// counter-clockwise with y up — 90 points up the screen). Without that, fall back to the box.
-    fn line_ends(object: &PictureObject, g: Geometry) -> [f64; 4] {
-        let [x1, y1, x2, y2] = [1000, 1001, 1002, 1003].map(|id| object.number(id));
-        let angle = object.number(16).unwrap_or(0.0).to_radians();
-        let (dx, dy) = (angle.cos(), -angle.sin());
-        let sign = |v: f64| {
-            if v.abs() < 1e-9 {
-                0.0
-            } else {
-                v.signum()
-            }
-        };
-        let w = object.number(3).unwrap_or(0.0);
-        let h = object.number(4).unwrap_or(0.0);
-        let axis = |a: Option<f64>, b: Option<f64>, size: f64, d: f64, origin: f64| match (a, b) {
-            (Some(a), Some(b)) => (a, b),
-            (None, Some(b)) => (b - sign(d) * size, b),
-            (Some(a), None) => (a, a + sign(d) * size),
-            (None, None) => (origin, origin + sign(d) * size),
-        };
-        let (x1, x2) = axis(x1, x2, w, dx, g.x);
-        let (y1, y2) = axis(y1, y2, h, dy, g.y);
-        [x1, y1, x2, y2]
-    }
-
     /// 7:135 边界3D ([PropEnum135]: 1/3 raised, 2/4 sunken), 7:136 width, 7:138 shadow colour.
     fn border_3d(object: &PictureObject, g: Geometry) -> Option<String> {
         let style = object.number(135)? as i64;
@@ -553,15 +595,9 @@ impl Renderer<'_> {
     }
 
     fn points(object: &PictureObject) -> String {
-        let count = object.number(1000).unwrap_or(0.0) as u32;
-        (0..count)
-            .map(|i| {
-                format!(
-                    "{},{}",
-                    object.number(1001 + i).unwrap_or(0.0),
-                    object.number(1256 + i).unwrap_or(0.0)
-                )
-            })
+        polygon_vertices(object)
+            .iter()
+            .map(|[x, y]| format!("{x},{y}"))
             .collect::<Vec<_>>()
             .join(" ")
     }
@@ -596,13 +632,7 @@ impl Renderer<'_> {
     }
 
     fn draw(&mut self, object: &PictureObject, parent: Geometry) {
-        // Omitted x/y/w/h inherit the parent's value.
-        let g = Geometry {
-            x: object.number(1).unwrap_or(parent.x),
-            y: object.number(2).unwrap_or(parent.y),
-            w: object.number(3).unwrap_or(parent.w),
-            h: object.number(4).unwrap_or(parent.h),
-        };
+        let g = Geometry::inherit(object, parent);
         // Design-time hidden: visibility is linked and its static value is 0.
         if object.number(120) == Some(0.0) && object.link_target(120).is_some() {
             return;
@@ -718,14 +748,9 @@ impl Renderer<'_> {
             }
             20 => {
                 let fill = self.fill(object);
-                let points = (0..3)
-                    .map(|i| {
-                        format!(
-                            "{},{}",
-                            object.number(1000 + i).unwrap_or(0.0),
-                            object.number(1003 + i).unwrap_or(0.0)
-                        )
-                    })
+                let points = triangle_vertices(object)
+                    .iter()
+                    .map(|[x, y]| format!("{x},{y}"))
                     .collect::<Vec<_>>()
                     .join(" ");
                 let _ = writeln!(
@@ -743,7 +768,7 @@ impl Renderer<'_> {
                 );
             }
             1 => {
-                let ends = Self::line_ends(object, g);
+                let ends = line_ends(object, g);
                 let n = |id: u32| ends[(id - 1000) as usize];
                 let _ = writeln!(
                     self.body,

@@ -824,6 +824,13 @@ impl Link {
         }
     }
 
+    /// First matching table row, without the runtime fallback to the first row.
+    /// An offline preview can then distinguish a match from an unmodelled state.
+    pub fn matched_entry(&self, value: f64) -> Option<&TableEntry> {
+        let LinkRule::Table { mode, entries, .. } = &self.rule else { return None };
+        entries.iter().find(|entry| table_hit(*mode, entry, value, 1e-6))
+    }
+
     /// Apply the rule to a numeric source value the way the vendor runtime does for a
     /// numeric property (fill ratio, colour, flicker mode, visibility, position …).
     ///

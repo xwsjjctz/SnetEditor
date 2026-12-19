@@ -4,6 +4,10 @@ use super::*;
 
 pub(super) async fn manage_project(args: SnetProjectArgs, output: OutputFormat) -> Result<()> {
     match args.command {
+        SnetProjectCommand::Profile {
+            project,
+            system_dir,
+        } => picture_analysis::profile(&project, system_dir, output),
         SnetProjectCommand::Verify {
             directory,
             baseline,
@@ -652,6 +656,9 @@ pub(super) fn manage_pic(args: SnetPicArgs, output: OutputFormat) -> Result<()> 
         decode_picture_text, parse_dtx, parse_picture, render_svg, summarize_picture,
     };
     match args.command {
+        SnetPicCommand::ProcessViews(command) => process::picture(command, output),
+        SnetPicCommand::Analysis(command) => picture_analysis::run(command, output),
+        SnetPicCommand::Spatial(command) => picture_scene::run(command, output),
         SnetPicCommand::Find {
             source,
             tag,

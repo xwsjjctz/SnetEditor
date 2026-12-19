@@ -226,7 +226,113 @@ snet pic render <PIC> A-en.svg --point CN_En.AV=1             # 按假定点值�
 SVG 不裁字，运行态会按文本框宽度截断，所以字比框宽的地方 SVG 上看是溢出、现场看是缺字。
 
 
+### 跨工程画面分析（只读）
+
+先用 `snet version --json` 核对命令能力。只在当前工程内统计，不套用别的工程的颜色、位号或设备含义。以下示例的画面键、实例 ID 要换成查询结果；导出文件必须是不存在的新文件，保存在本地工程目录外。
+
+```powershell
+snet project profile CS01 --output json
+snet pic conventions CS01 --picture Data63/P_MAIN --output json
+$list = snet pic patterns CS01 --examples 3 --output json | ConvertFrom-Json
+if ($list.patterns.Count -gt 0) {
+    $template = $list.patterns[0].pattern
+    snet pic bindings CS01 --pattern $template --output json
+}
+snet pic atlas CS01 --limit 24 --out atlas.svg --output json
+snet pic similar CS01 --picture Data63/P_MAIN --object 231 --output json
+snet pic devices CS01 --picture Data63/P_MAIN --output json
+snet pic layout CS01 --picture Data63/P_MAIN --objects "231,241,251" --mode center-x --output json
+snet pic diff CS01 CS02 --picture Data63/P_MAIN --out changes.html --output json
+```
+
+1. `profile` 按画面站目录列出常见尺寸、字体、颜色、线型、组合与交互频次，`tag_candidates` 是整个工程点名的统计，不是点用途。缺点表时仍能分析画面。查看 `coverage.warnings`（跳过的画面、缺失点表等）和 `objects_with_warnings`。指定单图失败时不会回退到其他图。
+2. `conventions` 按画面区分静态颜色、动态颜色表和事件。查看 `truncated`、`entries_truncated`；脚本链接不展开脚本正文。相同状态的颜色可能相反，表中的数值不能直接当作运行或故障。通过 `pic scene` 查完整链接。
+3. `patterns` 和 `atlas` 默认最少出现两次，`--min-count 1` 包含单例，`--picture` 仅看一张。按图元类型、相对层级、绘制顺序和归一化几何匹配；允许平移、等比缩放、镜像、90° 倍数旋转，忽略颜色、文字、ID 和绑定。不等同于模糊视觉识别，也不自动合并未编组图元。超出 2048 个对象或 8192 个顶点的单个候选、未知或无有效几何的对象不参与归类。默认只看外层组合和独立图形，`--include-parts` 也查内部零件。`atlas` 默认最多 48 类，每类仅画首个样本，不加载外部图库图片。查看 `omitted_patterns` 和样本 `omitted`。
+4. `similar` 按源画面唯一 ID 查全工程同形对象，含内部零件，`--same-picture` 限本画面。`bindings` 要与来源命令使用相同范围和 `--include-parts`；按相对路径对比链接、控件和事件。看 `slots[].value_groups`、`missing` 和 `instances`，不要以多数为正确值。模板编号不作为跨工程设备标识。
+5. `devices` 从链接、数值控件、交互中找候选，组合和内部图元可能同时出现，数量不是设备台数。用 `pic context`、`trace` 核对位号、弹窗和反馈，不能以同形为由批量改接。
+6. `layout` 按显式且不重叠的对象子树生成 `spec.ops` 建议。`left/center-x/right/top/center-y/bottom` 对齐第一个 ID；`distribute-x/distribute-y` 对至少三个对象按坐标排序，固定两端，均分边缘空隙。空操作表示不需移动。不检查邻近碰撞、动态可见性，不重接管线。只有用户明确要求并确认目标后才进入副本编辑流程，核对 `data` 目录与最新实例 ID。
+7. `diff` 比较基线和副本的同一画面键，查看 `counts` 和 `changes`，可选 `--out` 生成并排 HTML。缺失/重复 ID 标歧义，不按名称猜配。静态预览不验证现场运行、外部图库内容或厂商存盘兼容性。仍需 `project verify` 和人工复核。
+
+### 离线工艺关系与预览
+
+先用 `pic scene`、`pic context` 找到确定的 **画面键和唯一实例 ID**，不能把树路径或模板编号作为 ID。以下命令不写工程；所有 `--out` 均需在工程目录外使用不存在的新文件。JSON、DOT、HTML 和人工备注可能含本工程信息，不能入库或跨工程套用。
+
+```powershell
+snet pic topology CS01 --picture Data63/P_MAIN --tolerance 3 --output json
+snet pic clusters CS01 --picture Data63/P_MAIN --radius 48 --output json
+snet process graph CS01 --picture Data63/P_MAIN --object 231 --depth 2 --out focus.dot --output json
+snet process graph CS01 --no-candidates --output json
+```
+
+- `topology` 默认只找线型 10 的直线和折线，普通线绘图的工程加 `--include-plain`，可能带入装饰线。容差单位为原画布像素，默认 3。先看 `warnings`、`truncated`，再看 `connections[].evidence` 的端点、投影与包围盒距离。交叉及共线重叠见 `crossings`，不能由此确认连通；三角形只是线索，`direction:unknown`。同一对折线可能在不同位置既接近又交叉。
+- `clusters` 找未编组图元的动态链接、点击或控件锚点。默认半径 48，按包围盒边缘距离计算；不跨已有组合或图库，不传递扩张。核对 `member_paths` 和 `evidence`，竞争归属看 `ambiguous`。不把候选当成设备台数、真实编组或编辑选区。
+- `process graph` 不给焦点时返回全部，给焦点时按无向邻接取 0–12 跳（默认 2），原边方向不变。检查 `coverage.indexed` 和 `warnings`；无工程索引时只能看图元、编组、画面跳转等画面证据。点名和属性按直接引用解析，脚本和复杂表达式不展开。区分 `contains`、`display_reference`、`control_target`、`opens_picture`、`panel_pin`、`panel_operation`、`apu_read`、`apu_write`；同名点或弹窗看 `ambiguous`。`resolved` 表示引用可解析，不能证明工艺流向。可用 `--system-dir` 指定本机系统目录。几何边 `pipe_contact`、`cluster_member` 始终是候选，`--no-candidates` 只排除这两类边；图形参数与前两条命令一致。
+
+**离线状态与复用**：把以下两段 JSON 分别存为本地 UTF-8 的 `cases.json`、`params.json`，点名替换为实际单点链接的完整表达式。第二段的 `values` 可先留空，看完模板后按 `slots[].name` 逐项填字符串，不修改模板原文。
+
+```json
+{"scenarios":[{"name":"A","points":{"M.AV":0}},{"name":"B","points":{"M.AV":1}},{"name":"缺值","points":{}}]}
+```
+
+```json
+{"dx":120,"dy":0,"values":{}}
+```
+
+```powershell
+snet pic preview CS01 --picture Data63/P_MAIN --scenarios cases.json --out cases.html --output json
+snet pic template extract CS01 --picture Data63/P_MAIN --object 231 --out reference.json --output json
+snet pic template plan CS01 --template reference.json --params params.json --output json
+```
+
+- 每个场景从源图独立计算，最多 32 个场景、每场景 256 个有限数值。检查 `applied`、`unknown`、`limitations` 和 `placeholders`。未提供点值、不匹配的映射表、脚本、复杂表达式等保留设计属性，不代表正常或零。预览不执行事件，不加载外部图库，也不是现场采样或厂商运行效果。
+- 模板按工程根、配置及整张画面版本复核，画面变化后重新提取。按 `replacements` 与 `unresolved` 复查保留的共用位号、弹窗、确认、赋值目标、脚本及 DTX；特殊控件不能跨图克隆。`preview_only:true`，没有可直接执行的 `ops`，不猜复制后的 ID。需要真正改图时另走明确授权的副本流程。
+
+**人工确认**：只在用户确认后，将记录手工加入 `process knowledge init` 创建的外部 JSON 的 `confirmations` 数组，不篡改项目或画面指纹。可选 `source` 记依据，`confirmed_at` 用实际带时区的 RFC 3339 时间。支持有向 `feeds`、`standby_of`，无向 `connected`，以及只用 `from` 和 `note` 的 `device_type`。单条结构示例：
+
+```json
+{"from":{"picture":"Data63/P_MAIN","object":231},"relation":"feeds","to":{"picture":"Data63/P_MAIN","object":241},"note":"人工确认的去向","source":"人工复核"}
+```
+
+```powershell
+snet process knowledge init CS01 --out knowledge.json --output json
+# 在外部文件填写已核实的记录，再执行以下两步
+snet process knowledge check CS01 --knowledge knowledge.json --output json
+snet process graph CS01 --knowledge knowledge.json --no-candidates --output json
+```
+
+只接收可信的本地文件。指纹仅用于版本复核，不认证填写人。移动、复制工程或配置变化后重建文件、重新确认；单图变化影响引用该图的记录。检查 `project`、`valid`、`rejected`，冲突双方均不采纳；有拒绝、项目不匹配或画面扫描不完整时 `check` 返回非零。图中只纳入有效的 `user_confirmed`，查看 `knowledge_rejected`、`knowledge_project`，不会自动把几何推测升级为人工确认。
+
+### 区域框选与上下文（只读）
+
+先检查 `version --json` 是否列出 `pic.scene`、`pic.hit`、`pic.select`、`pic.annotate`、`pic.context`。用 `pic find` 的画面键，例如 `Data63/P_MAIN`。位置以画布左上为原点；截图有缩放、滚动或边框时先换算。矩形格式是 `x,y,宽,高`，不是两个角点。
+
+```powershell
+snet pic scene CS01 --picture Data63/P_MAIN --region "300,400,600,350" --output json
+snet pic annotate CS01 --picture Data63/P_MAIN --labels event --out events.svg --output json
+snet pic hit CS01 --picture Data63/P_MAIN --at "470,602" --tolerance 3 --output json
+snet pic select CS01 --picture Data63/P_MAIN --rect "300,400,600,350" --mode contained --output json
+snet pic context CS01 --picture Data63/P_MAIN --object 231 --radius 60 --output json
+snet pic context CS01 --picture Data63/P_MAIN --tag LV01 --station 0 --output json
+```
+
+- `scene` 不带区域返回整图，`summary` 始终对应整图。`objects` 按绘制顺序排列，`path` 是本次快照内的树路径，不是编辑 ID。检查 `bounds`、`vertices`、`links`、`events`、`widget_tag` 和 `warnings`。`annotate --labels object|group|link|event` 只新建 SVG；`--region` 仅筛选标注，不裁剪。无 ID 的图元以路径标注。
+- `hit` 最上层优先。`select --mode contained|intersects|center` 分别按完整包含、相交、边界框中心筛选；`scene --region` 按相交筛选。直线、折线和三角形、多边形使用顶点，其余支持类型按边界框近似，不能据此断定运行时可见或可点击。
+- `context` 三选一：`--at "470,602"` 取最上层且列出 `hit_paths`，`--object` 用唯一数字 ID，`--tag` 使用工程索引的位号及辅助点。`objects` 是焦点及其子树，`ancestors` 是上级，`nearby` 只按像素范围寻找；`evidence` 列出焦点子树中的引用和候选点、面板。缺少工程索引时坐标和 ID 查询仍可返回几何信息，`evidence.available=false` 不等于没有绑定。站号过滤不能证明重名位号的实际归属；管线相交也不能证明连通或流向。
+
 ### 画面对象级改动（未核对）→ `snet pic edit`
+
+布局示例（仅用户明确要求并核对源画面后，在实验副本使用）。编辑时 `picture` 改填画面名、`--data` 指定对应站目录。先 `snet pic edit CS01 --data Data63 --spec layout.json` 预览，不带 `--to`。
+
+```json
+{"ops":[
+  {"op":"move_object","picture":"P_MAIN","object":231,"dx":10,"dy":0},
+  {"op":"move_objects","picture":"P_MAIN","objects":[241,251],"dx":0,"dy":15},
+  {"op":"restyle","picture":"P_MAIN","object":241,"style":{"line_color":255,"line_width":2}},
+  {"op":"add_shape","picture":"P_MAIN","shape":{"kind":"text","x":10,"y":20,"width":100,"height":25,"text":"供水泵"}}
+]}
+```
+
+移动和改样式只接受唯一数字实例 ID。移动包含子树，不能同时选中祖先和后代；框选只产生候选，不自动移动邻接管线或改绑定。`add_shape` 的可选 `parent` 默认画布；`rect`、`ellipse` 用 `x/y/width/height` 和可选 `fill/line_color`；`text` 另给 `text`、可选 `font/size_pt/color/align`；`line` 用 `x1/y1/x2/y2`、可选 `width/color`。`restyle.style` 支持 `fill/line_color/line_width/line_style/text_color/font_name/font_size/bold/align/visible`，颜色为 COLORREF。静态样式可能被动态链接覆盖。复查前后图、链接、事件、控件及副本差异。
 
 ```powershell
 # 1) 克隆一个对象（子对象、链接和事件随对象复制；104 控件仅支持同画面复制）

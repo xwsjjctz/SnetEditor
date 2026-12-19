@@ -31,6 +31,9 @@ use std::{
 
 mod apu;
 pub(crate) mod diagnostics;
+mod picture_analysis;
+mod picture_scene;
+mod process;
 mod project;
 mod verify;
 mod web;
@@ -50,6 +53,7 @@ pub async fn manage_snet(args: SnetArgs, output: OutputFormat) -> Result<()> {
 
 async fn dispatch(args: SnetArgs, output: OutputFormat) -> Result<()> {
     match args.command {
+        SnetCommand::Process(cmd) => process::run(cmd, output),
         SnetCommand::Version { json } => diagnostics::version(json, output),
         SnetCommand::Pid(crate::args::PidCommand::Analyze { window, tag }) => {
             let opts = diagnostics::window(&window)?;

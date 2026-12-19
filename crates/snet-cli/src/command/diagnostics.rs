@@ -10,7 +10,7 @@ pub fn version(json: bool, output: OutputFormat) -> Result<()> {
     let build = env!("SNET_BUILT").parse::<i64>()?;
     let info = json!({"version":env!("CARGO_PKG_VERSION"),"commit":env!("SNET_COMMIT"),
         "built_at":chrono::DateTime::from_timestamp(build,0),"schema_version":1,
-        "capabilities":["project.batch","project.verify","pid.analyze","motor.diagnose","capture.summary","history.plot","project.snapshot","project.diff","trace","project.index","project.current","project.versions","project.match","project.audit","pic.find","history.analyze","history.quality","history.compare","pic.edit","history.config-edit","project.hardware-edit"]});
+        "capabilities":["project.batch","project.verify","pid.analyze","motor.diagnose","capture.summary","history.plot","project.snapshot","project.diff","trace","project.index","project.current","project.versions","project.match","project.audit","pic.find","pic.scene","pic.hit","pic.select","pic.annotate","pic.context","project.profile","pic.patterns","pic.similar","pic.atlas","pic.bindings","pic.devices","pic.conventions","pic.diff","pic.layout","pic.topology","pic.clusters","pic.preview","pic.template.extract","pic.template.plan","process.graph","process.knowledge.init","process.knowledge.check","history.analyze","history.quality","history.compare","pic.edit","history.config-edit","project.hardware-edit"]});
     emit(Ok(info), if json { OutputFormat::Json } else { output })
 }
 

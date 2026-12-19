@@ -148,7 +148,7 @@ fn walk(
         walk(child, picture, format!("{path}/{i}"), tags, out);
     }
 }
-fn record_text(record: &[u8], start: usize, len: usize) -> Option<String> {
+pub(crate) fn record_text(record: &[u8], start: usize, len: usize) -> Option<String> {
     let data = record.get(start..start + len)?;
     let end = data.iter().position(|b| *b == 0).unwrap_or(data.len());
     Some(
@@ -283,78 +283,89 @@ fn audit_group(
         audit_group(child, picture, &format!("{path}/{i}"), tags, dtx, out);
     }
 }
+/// Shared deterministic discovery, retaining original paths (including extension case).
+pub(crate) fn picture_files(
+    root: &Path,
+    warnings: &mut Vec<String>,
+) -> Vec<(String, std::path::PathBuf)> {
+    fn entries(dir: &Path, warnings: &mut Vec<String>) -> Vec<std::path::PathBuf> {
+        let iter = match fs::read_dir(dir) {
+            Ok(iter) => iter,
+            Err(error) => {
+                warnings.push(format!("{}: {error}", dir.display()));
+                return Vec::new();
+            }
+        };
+        let mut paths = Vec::new();
+        for entry in iter {
+            match entry {
+                Ok(entry) => paths.push(entry.path()),
+                Err(error) => warnings.push(format!("{}: {error}", dir.display())),
+            }
+        }
+        paths.sort();
+        paths
+    }
+    let mut result = Vec::new();
+    for station in entries(root, warnings) {
+        let Some(name) = station.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !name.to_ascii_lowercase().starts_with("data") {
+            continue;
+        }
+        let dir = station.join("pic");
+        if !dir.is_dir() {
+            continue;
+        }
+        for file in entries(&dir, warnings) {
+            if !file
+                .extension()
+                .is_some_and(|s| s.eq_ignore_ascii_case("pic"))
+            {
+                continue;
+            }
+            if let Some(stem) = file.file_stem().and_then(|s| s.to_str()) {
+                result.push((format!("{name}/{stem}"), file));
+            } else {
+                warnings.push(format!("{}: invalid picture name", file.display()));
+            }
+        }
+    }
+    result
+}
+
 /// Scan all DataNN/pic folders, retaining individual parse errors as warnings.
 pub fn build(root: &Path, tags: &BTreeMap<String, String>) -> PictureIndex {
     let mut out = PictureIndex::default();
-    let entries = match fs::read_dir(root) {
-        Ok(v) => v,
-        Err(e) => {
-            out.warnings.push(format!("{}: {e}", root.display()));
-            return out;
-        }
-    };
-    let mut dirs: Vec<_> = entries
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| {
-            p.file_name()
-                .is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().starts_with("data"))
-        })
-        .map(|p| p.join("pic"))
-        .filter(|p| p.is_dir())
-        .collect();
-    dirs.sort();
-    for dir in dirs {
-        let files = match fs::read_dir(&dir) {
-            Ok(v) => v,
-            Err(e) => {
-                out.warnings.push(format!("{}: {e}", dir.display()));
-                continue;
-            }
-        };
-        let mut files: Vec<_> = files
-            .filter_map(Result::ok)
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|s| s.eq_ignore_ascii_case("pic")))
-            .collect();
-        files.sort();
-        for file in files {
-            let name = format!(
-                "{}/{}",
-                dir.parent()
-                    .and_then(|p| p.file_name())
-                    .unwrap_or_default()
-                    .to_string_lossy(),
-                file.file_stem().unwrap_or_default().to_string_lossy()
-            );
-            let parsed = fs::read(&file)
-                .map_err(|e| e.to_string())
-                .and_then(|bytes| decode_picture_text(&bytes).map_err(|e| e.to_string()))
-                .and_then(|text| parse_picture(&text).map_err(|e| e.to_string()));
-            match parsed {
-                Ok(pic) => {
-                    let dtx_path = file.with_extension("dtx");
-                    let dtx = match fs::read(&dtx_path) {
-                        Ok(bytes) => match snet_protocol::picture::parse_dtx(&bytes) {
-                            Ok(records) => records,
-                            Err(e) => {
-                                out.warnings.push(format!("{}: {e}", dtx_path.display()));
-                                Default::default()
-                            }
-                        },
-                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
+    for (name, file) in picture_files(root, &mut out.warnings) {
+        let parsed = fs::read(&file)
+            .map_err(|e| e.to_string())
+            .and_then(|bytes| decode_picture_text(&bytes).map_err(|e| e.to_string()))
+            .and_then(|text| parse_picture(&text).map_err(|e| e.to_string()));
+        match parsed {
+            Ok(pic) => {
+                let dtx_path = file.with_extension("dtx");
+                let dtx = match fs::read(&dtx_path) {
+                    Ok(bytes) => match snet_protocol::picture::parse_dtx(&bytes) {
+                        Ok(records) => records,
                         Err(e) => {
                             out.warnings.push(format!("{}: {e}", dtx_path.display()));
                             Default::default()
                         }
-                    };
-                    for (i, obj) in pic.roots.iter().enumerate() {
-                        walk(obj, &name, i.to_string(), tags, &mut out);
-                        audit_group(obj, &name, &i.to_string(), tags, &dtx, &mut out);
+                    },
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
+                    Err(e) => {
+                        out.warnings.push(format!("{}: {e}", dtx_path.display()));
+                        Default::default()
                     }
+                };
+                for (i, obj) in pic.roots.iter().enumerate() {
+                    walk(obj, &name, i.to_string(), tags, &mut out);
+                    audit_group(obj, &name, &i.to_string(), tags, &dtx, &mut out);
                 }
-                Err(e) => out.warnings.push(format!("{}: {e}", file.display())),
             }
+            Err(e) => out.warnings.push(format!("{}: {e}", file.display())),
         }
     }
     out
@@ -488,6 +499,18 @@ pub fn marked(root: &Path, picture: &str, refs: &[&PictureRef]) -> Result<String
     if refs.is_empty() || refs.iter().any(|r| r.picture != picture) {
         return Err("picture must match the supplied references".into());
     }
+    let (pic, dtx) = load_picture(root, picture)?;
+    let svg = snet_protocol::picture::render_svg(&pic, &dtx, None, &Default::default());
+    annotate_svg(&svg, refs).ok_or_else(|| "invalid SVG".into())
+}
+
+/// Load exactly one picture key in the same namespace as `pic find`.
+pub type LoadedPicture = (
+    snet_protocol::picture::Picture,
+    std::collections::HashMap<u32, Vec<u8>>,
+);
+
+pub fn load_picture(root: &Path, picture: &str) -> Result<LoadedPicture, String> {
     let mut parts = picture.split('/');
     let station = parts.next().unwrap_or("");
     let name = parts.next().unwrap_or("");
@@ -502,15 +525,17 @@ pub fn marked(root: &Path, picture: &str, refs: &[&PictureRef]) -> Result<String
         return Err("invalid picture name".into());
     }
     let dir = root.join(station).join("pic");
-    let path = dir.join(format!("{name}.pic"));
-    let bytes = fs::read(&path).map_err(|e| e.to_string())?;
+    load_file(&dir.join(format!("{name}.pic")))
+}
+
+pub(crate) fn load_file(path: &Path) -> Result<LoadedPicture, String> {
+    let bytes = fs::read(path).map_err(|e| e.to_string())?;
     let pic = parse_picture(&decode_picture_text(&bytes).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
-    let dtx = match fs::read(dir.join(format!("{name}.dtx"))) {
+    let dtx = match fs::read(path.with_extension("dtx")) {
         Ok(bytes) => snet_protocol::picture::parse_dtx(&bytes).map_err(|e| e.to_string())?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
         Err(e) => return Err(e.to_string()),
     };
-    let svg = snet_protocol::picture::render_svg(&pic, &dtx, None, &Default::default());
-    annotate_svg(&svg, refs).ok_or_else(|| "invalid SVG".into())
+    Ok((pic, dtx))
 }

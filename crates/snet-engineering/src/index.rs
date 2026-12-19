@@ -27,6 +27,8 @@ use std::{
 
 mod cache;
 mod diagnostics;
+mod process;
+pub use process::drawing_graph;
 pub use cache::IndexCache;
 type Key = (u8, u16);
 
@@ -526,6 +528,15 @@ impl ProjectIndex {
         }
     }
 
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
+    }
+
+    /// Point names as written in the station catalogs; do not infer roles from them.
+    pub fn point_names(&self) -> impl Iterator<Item = &str> {
+        self.entries.values().map(|e| e.point.tag.as_str())
+    }
+
     pub fn summary(&self) -> Value {
         json!({"schema_version":1,"stations":self.stations,"points":self.entries.len(),"faceplates":self.loops.len(),"picture_references":self.pictures.refs.len(),"issues":self.findings.len(),"warnings":self.warnings})
     }
@@ -576,6 +587,50 @@ impl ProjectIndex {
             .iter()
             .filter(|r| names.contains(&r.tag))
             .collect())
+    }
+
+    /// Reverse lookup for a scene selection. Raw picture references have no station;
+    /// filter the candidate point definitions, never silently pick a same-name point.
+    pub fn picture_evidence(
+        &self,
+        picture: &str,
+        paths: &BTreeSet<&str>,
+        station: Option<u8>,
+    ) -> Value {
+        let references: Vec<_> = self
+            .pictures
+            .refs
+            .iter()
+            .filter(|r| r.picture == picture && paths.contains(r.object_path.as_str()))
+            .collect();
+        let tags: BTreeSet<_> = references.iter().map(|r| r.tag.as_str()).collect();
+        let keys: Vec<_> = tags
+            .iter()
+            .filter_map(|tag| self.names.get(*tag))
+            .flatten()
+            .filter(|(s, _)| station.is_none_or(|selected| selected == *s))
+            .copied()
+            .collect();
+        let points: Vec<_> = keys.iter().map(|key| &self.entries[key].point).collect();
+        let (_, related) = self.related(&keys);
+        let faceplates: Vec<_> = self
+            .loops
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (s, target))| {
+                if station.is_some_and(|selected| selected != *s) {
+                    return None;
+                }
+                let name = symbol(*s, target);
+                (related.contains(&i) || tags.contains(name.as_str())).then(|| {
+                    json!({
+                        "station": s, "symbol": name, "program": target.program,
+                        "block": target.block, "kind": target.kind, "pins": target.pins
+                    })
+                })
+            })
+            .collect();
+        json!({"available":true,"references":references,"points":points,"faceplates":faceplates,"warnings":self.warnings})
     }
 
     pub fn picture_report(

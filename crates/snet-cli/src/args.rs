@@ -6,6 +6,10 @@
 use clap::{Args as ClapArgs, Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
 
+pub mod picture_analysis;
+pub mod picture_scene;
+pub mod process;
+
 #[derive(Parser)]
 #[command(
     name = "snet",
@@ -54,6 +58,9 @@ pub struct SnetArgs {
 
 #[derive(Subcommand)]
 pub enum SnetCommand {
+    /// Offline process evidence and user-confirmed knowledge.
+    #[command(subcommand)]
+    Process(process::ProcessCommand),
     /// Offline PID loop diagnostics.
     #[command(subcommand)]
     Pid(PidCommand),
@@ -191,7 +198,7 @@ pub enum SnetCommand {
     Project(SnetProjectArgs),
     /// Inspect and edit the control-algorithm (APU) artifacts of a UWin project (edits need `--to`).
     Apu(SnetApuArgs),
-    /// Preview UWin runtime pictures (`Data63/pic/*.pic`) offline (read-only).
+    /// Inspect UWin runtime pictures offline; pic edit previews or writes a separate copy.
     Pic(SnetPicArgs),
     /// Read the operator-station history database (`DataNN/hdata/*.hdb`) offline (read-only).
     History(SnetHistoryArgs),
@@ -762,6 +769,12 @@ pub struct SnetPicArgs {
 
 #[derive(Subcommand)]
 pub enum SnetPicCommand {
+    #[command(flatten)]
+    ProcessViews(process::PictureTools),
+    #[command(flatten)]
+    Analysis(picture_analysis::AnalysisCommand),
+    #[command(flatten)]
+    Spatial(picture_scene::SceneCommand),
     /// Find tag and panel references. Optionally export one annotated SVG.
     Find {
         #[command(flatten)]
@@ -807,7 +820,14 @@ pub enum SnetPicCommand {
     /// "G"} (its pictures go with it), {"op":"rename_group","from":"G","to":"H"},
     /// {"op":"set_startup","name":"P"}, {"op":"set_order","names":["A","B"]}.
     ///
-    /// Object-level ops: `object` is an instance id or a 屏显名称 (7:191).
+    /// Layout ops use unique numeric instance ids from pic scene. Move only disjoint subtrees:
+    /// {"op":"move_object","picture":"P","object":101,"dx":10,"dy":0},
+    /// `{"op":"move_objects","picture":"P","objects":[101,102],"dx":0,"dy":20}`,
+    /// {"op":"restyle","picture":"P","object":101,"style":{"fill":255,"line_width":2}},
+    /// {"op":"add_shape","picture":"P","shape":{"kind":"rect","x":10,"y":20,"width":80,"height":40}}.
+    /// Shapes: rect/ellipse, text (also specify text), line (x1,y1,x2,y2). Default parent: canvas.
+    ///
+    /// Other object-level ops: `object` is an instance id or a 屏显名称 (7:191).
     /// {"op":"set_link","picture":"P","object":101,"prop":10256,"expression":"TAG_A.AV"},
     /// {"op":"clear_link","picture":"P","object":"name","prop":10257},
     /// {"op":"clear_events","picture":"P","object":101},
@@ -1222,6 +1242,13 @@ pub struct SnetProjectArgs {
 
 #[derive(Subcommand)]
 pub enum SnetProjectCommand {
+    /// Survey picture styles and point naming conventions in this project, without inferring roles.
+    Profile {
+        project: PathBuf,
+        /// Optional System directory for the point catalogs.
+        #[arg(long)]
+        system_dir: Option<PathBuf>,
+    },
     /// Recheck an offline copy. Compare with --baseline to select changed stations only.
     /// SNET_APU_TEST_DIR selects trusted DataNN/*.json and Cfg/*.json apu test cases.
     /// Failed checks return a nonzero exit code. Review pending, skipped and warning checks.
