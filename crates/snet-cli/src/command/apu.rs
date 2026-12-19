@@ -4,8 +4,26 @@ use super::*;
 use crate::args::FaceplateKind;
 use snet_apu::spec::subprogram_harness;
 
+mod generate;
+
 pub(super) fn manage_apu(args: SnetApuArgs, output: OutputFormat) -> Result<()> {
     match args.command {
+        SnetApuCommand::GenerateTests {
+            directory,
+            data_directory,
+            pou,
+            system_dir,
+            max_cases,
+            out,
+        } => generate::generate_tests(
+            &directory,
+            data_directory.as_deref(),
+            pou.as_deref(),
+            system_dir,
+            max_cases,
+            out.as_deref(),
+            output,
+        ),
         SnetApuCommand::Inspect {
             directory,
             system_dir,
@@ -1105,8 +1123,12 @@ fn test_apu(
     };
     let report = inspect_apu_project(directory, &options)?;
     let dataset = select_apu_dataset(&report, directory, data_directory)?;
-    let tags = load_apu_tag_map(directory)
-        .ok_or_else(|| anyhow::anyhow!("the point table is needed to name record points"))?;
+    let station = dataset.directory.split('/').next().unwrap_or_default();
+    let tags = if station == "Cfg" {
+        load_apu_tag_map(directory).unwrap_or_default()
+    } else {
+        snet_engineering::verification::station_tags(directory, station)?
+    };
     let outcomes = snet_apu::spec::run_file(dataset, &tags, spec, only)?;
     let failed = outcomes.iter().filter(|o| !o.passed).count();
     if let Some(dir) = export {

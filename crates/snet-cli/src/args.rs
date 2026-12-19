@@ -596,6 +596,25 @@ pub enum SnetApuCommand {
         export: Option<PathBuf>,
     },
 
+    /// Simulate station FBD programs separately and freeze sampled behavior as apu test JSON.
+    /// Preview by default. Only --out creates a new suite directory outside the project.
+    GenerateTests {
+        directory: PathBuf,
+        /// Only this station (default: all DataNN stations).
+        #[arg(long)]
+        data_directory: Option<String>,
+        /// Exact program name.
+        #[arg(long)]
+        pou: Option<String>,
+        #[arg(long)]
+        system_dir: Option<PathBuf>,
+        /// Bound the number of attempted scenarios per program (3..128).
+        #[arg(long, default_value_t = 32)]
+        max_cases: usize,
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+
     /// Run scripted tests of a project's algorithms from a JSON spec file (read-only).
     ///
     /// The spec lives next to the project, not in this repository: it sets points, schedules changes,

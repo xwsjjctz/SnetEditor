@@ -43,17 +43,17 @@ use serde::Serialize;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 // Stable block-type ids of the vendor library (`Dodef_0.sfb`).
-const AND6: u32 = 1;
-const OR6: u32 = 3;
+pub(crate) const AND6: u32 = 1;
+pub(crate) const OR6: u32 = 3;
 const MOVE: u32 = 22;
-const CMPR: u32 = 56;
+pub(crate) const CMPR: u32 = 56;
 const MULADD: u32 = 63;
 const MUX5: u32 = 72;
 const DELAY: u32 = 73;
 /// `条件功能` (IF): what the editor compiles an ST `IF`/`ELSE` into.
 const COND: u32 = 90;
-const LTCH: u32 = 105;
-const TON: u32 = 112;
+pub(crate) const LTCH: u32 = 105;
+pub(crate) const TON: u32 = 112;
 const PID1: u32 = 168;
 const DVDRV: u32 = 169;
 const ALGFX: u32 = 193;
@@ -290,6 +290,9 @@ pub struct SimResult {
     pub unsupported: Vec<String>,
     /// Record points that were read although nothing had set or written them (they read 0).
     pub defaulted_points: Vec<String>,
+    /// Distinguish samples before the first write from a real output of zero.
+    #[serde(skip)]
+    pub undefined_watches: BTreeSet<String>,
     pub notes: Vec<String>,
 }
 
@@ -1726,6 +1729,7 @@ pub fn simulate(request: &SimRequest<'_>) -> Result<SimResult> {
         world.defined.insert(plant.output);
     }
     let mut rows = Vec::new();
+    let mut undefined_watches = BTreeSet::new();
     for tick in 0..request.ticks {
         while next_event < events.len() && events[next_event].tick <= tick {
             let event = events[next_event];
@@ -1766,6 +1770,9 @@ pub fn simulate(request: &SimRequest<'_>) -> Result<SimResult> {
                 .map(|(_, watch)| {
                     let value = match watch {
                         Watch::Point(reference) => {
+                            if !world.defined.contains(reference) {
+                                undefined_watches.insert(point_name(request.tags, *reference));
+                            }
                             world.points.get(reference).copied().unwrap_or(0.0)
                         }
                         Watch::BlockOut { pou, block, out } => lookup(&progs, pou)
@@ -1798,6 +1805,7 @@ pub fn simulate(request: &SimRequest<'_>) -> Result<SimResult> {
     }
 
     Ok(SimResult {
+        undefined_watches,
         columns: request.watches.iter().map(|(n, _)| n.clone()).collect(),
         rows,
         base_cycle_ms,
@@ -2040,6 +2048,9 @@ mod tests {
             Some(value),
         )
     }
+
+    #[path = "regression.rs"]
+    mod regression_cases;
 
     fn pt(reference: i64) -> ApuPin {
         pin(
