@@ -1,0 +1,9 @@
+# Tests and CLI commands create temporary captures, exports and MSVC object
+# files. Redirect the process temp directory into `target/` so `cargo test`
+# works on hosts whose system temp directory is not writable for child
+# processes (a sandboxed Windows shell returns ERROR_ACCESS_DENIED here).
+# `force = true` is deliberate: TMP/TEMP are always set, so an inherited value
+# would otherwise win. Set `force = false` if you want your own TMP.
+[env]
+TMP = { value = "target", relative = true, force = true }
+TEMP = { value = "target", relative = true, force = true }

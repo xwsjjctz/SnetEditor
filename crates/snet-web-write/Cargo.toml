@@ -1,0 +1,27 @@
+[package]
+name = "snet-web-write"
+description = "Opt-in write service: manual point writes for the operator station (separate from the read-only console)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "snet-write"
+path = "src/main.rs"
+
+[dependencies]
+snet-protocol.workspace = true
+snet-store.workspace = true
+snet-collect.workspace = true
+snet-web.workspace = true
+anyhow.workspace = true
+axum.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+chrono.workspace = true
+tower.workspace = true

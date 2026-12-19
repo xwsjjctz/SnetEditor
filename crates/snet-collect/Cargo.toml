@@ -1,0 +1,18 @@
+[package]
+name = "snet-collect"
+description = "Read-only UWin SNet multicast receiver: decode, deduplicate and persist datagrams"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+snet-protocol.workspace = true
+snet-store.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+

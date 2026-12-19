@@ -1,0 +1,28 @@
+[package]
+name = "snet-cli"
+description = "Offline SNet commands: capture inspection, engineering-project tooling and replay"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+snet-engineering.workspace = true
+snet-protocol.workspace = true
+snet-apu.workspace = true
+snet-store.workspace = true
+snet-collect.workspace = true
+snet-commissioning.workspace = true
+snet-web.workspace = true
+snet-hmi.workspace = true
+snet-web-write = { path = "../snet-web-write" }
+tracing.workspace = true
+axum.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+clap.workspace = true
+comfy-table.workspace = true
+csv.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+uuid.workspace = true

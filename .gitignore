@@ -1,0 +1,46 @@
+# Rust build artifacts
+/target/
+
+# Local runtime data
+*.db
+*.db-wal
+*.db-shm
+*.log
+
+# Write-service audit logs: local runtime record of who wrote what; never commit.
+*-audit.jsonl
+/audit.jsonl
+
+# Field captures are local evidence: they contain live process traffic and are
+# never committed. Tests that need them skip when they are absent; the always-run
+# tests use the synthetic frames in snet_protocol::synthetic.
+/tests/fixtures/**/*.bin
+/tests/fixtures/**/*.snetcap
+/tests/fixtures/**/*.json
+
+# Local copies of field UWin engineering projects. Never commit these: they are
+# vendor deliverables, not part of this repository.
+/field-projects/
+
+# Local Node dependencies
+node_modules/
+
+# Editor and operating-system files
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Local reference material: never commit
+/ref/
+
+# 本机内部资料：只存本机，不入 Git；clone 下来的副本里没有这些文件。
+/docs/internal/
+
+# 本机辅助工具，不入 Git
+/tools/
+
+# 技能的本机现场事实（网卡地址、本机路径、工程目录），换机器就整段替换，不入 Git
+/.agents/skills/snet/references/field-local.md

@@ -1,0 +1,22 @@
+[package]
+name = "snet-client"
+description = "Typed client for the snet HMI backend (/api/v2): HTTP requests and the WebSocket push channel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+chrono.workspace = true
+futures-util.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-tungstenite.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+snet-collect.workspace = true
+snet-hmi.workspace = true
+snet-protocol.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "time"] }

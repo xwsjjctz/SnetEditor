@@ -1,0 +1,14 @@
+[package]
+name = "snet-commissioning"
+description = "Read-only UWin SNet power-on verification: live or replay capture with project cross-check"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+snet-protocol.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+clap.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

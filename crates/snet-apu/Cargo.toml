@@ -1,0 +1,16 @@
+[package]
+name = "snet-apu"
+description = "UWin algorithm manager (APU) toolkit: IEC/FBD parsing, analysis, offline simulation, rendering and offline project edits"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+snet-protocol.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+encoding_rs.workspace = true
+
+[dev-dependencies]
+uuid.workspace = true

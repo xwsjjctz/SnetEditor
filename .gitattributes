@@ -1,0 +1,8 @@
+# 文本文件统一按 LF 存进仓库、checkout 出来也是 LF：Windows 上 core.autocrlf
+# 的 CRLF 转换不再影响仓库字节，本地和 Linux CI 看到的完全一致。
+# 二进制文件由 text=auto 自动识别，不做换行转换。
+* text=auto eol=lf
+
+# SQL migrations are checksummed by sqlx: keep byte-stable LF line endings so a
+# Windows checkout and a Linux CI checkout produce the same migration hashes.
+crates/*/migrations/*.sql text eol=lf

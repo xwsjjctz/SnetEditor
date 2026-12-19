@@ -1,0 +1,125 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>历史趋势</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f2f6fa;color:#172d42;font:14px system-ui,sans-serif}main{max-width:1500px;margin:auto;padding:28px}h1{font-size:25px;margin:0 0 8px}.sub{color:#61798e}.card{background:white;border:1px solid #dce7ef;border-radius:14px;padding:20px;margin-top:18px;box-shadow:0 5px 24px #16324b0b}#legend{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0}label{border:1px solid #dce7ef;border-radius:8px;padding:7px 10px;cursor:pointer}canvas{width:100%;height:460px;display:block;touch-action:none}.toolbar{display:flex;justify-content:space-between;gap:10px;align-items:center}button{background:#eaf3fa;border:0;border-radius:7px;padding:8px 12px;color:#175271;cursor:pointer}#tip{position:fixed;display:none;background:#173249;color:white;padding:9px 12px;border-radius:7px;pointer-events:none;white-space:pre-wrap;max-width:80vw;max-height:75vh;overflow:hidden;z-index:2}
+#notice{color:#885421;margin-top:12px}
+@media(max-width:600px){main{padding:12px}.card{padding:10px}.toolbar strong{max-width:70%}}
+</style><main><h1>历史趋势</h1><div class="sub">勾选图例切换曲线 · 滚轮缩放 · 拖动平移 · 虚线表示操作事件</div><div class="card"><div class="toolbar"><strong id="range"></strong><button id="reset">重置视图</button></div><div id="notice"></div><div id="legend"></div><canvas id="chart"></canvas></div></main><div id="tip"></div><script>
+const data=__DATA__, colors=['#1673b8','#e26b42','#28a17d','#9a65bb','#d7a62a','#d65b83','#528b92','#7885ca'];
+
+const byId = id => document.getElementById(id);
+const canvas = byId('chart'), ctx = canvas.getContext('2d'), tip = byId('tip');
+const left = 78, right = 15, rowHeight = 194;
+const width = () => Math.max(1,canvas.clientWidth-left-right);
+const date = t => new Date(t*1000).toLocaleString();
+let lo = data.from, hi = data.to, drag = null;
+const visible = data.series.map(()=>true);
+const notices = ['本地时间 · 采样间隔 '+data.step_seconds+' 秒 · '+data.events.length+' 条操作记录'];
+if(data.skipped || data.truncated) notices.push('历史读取不完整');
+byId('notice').textContent = notices.concat(data.warnings || []).join('　');
+data.series.forEach((s,i)=>{
+  const label = document.createElement('label'), box = document.createElement('input');
+  box.type = 'checkbox';
+  box.checked = true;
+  box.onchange = ()=>{ visible[i] = box.checked; draw() };
+  label.append(box, document.createTextNode(' '+s.tag+(s.unit?' ('+s.unit+')':'')));
+  label.style.color = colors[i%colors.length];
+  byId('legend').append(label);
+});
+function draw(){
+  const d = Math.min(devicePixelRatio||1,2), w = width();
+  const shown = data.series.map((s,i)=>i).filter(i=>visible[i]);
+  const h = Math.max(1,shown.length)*rowHeight;
+  canvas.style.height = h+'px';
+  canvas.width = canvas.clientWidth*d;
+  canvas.height = h*d;
+  ctx.setTransform(d,0,0,d,0,0);
+  const x = t => left+(t-lo)/(hi-lo)*w;
+  byId('range').textContent = date(lo)+' — '+date(hi);
+  shown.forEach((idx,row)=>{
+    const s = data.series[idx], top = row*rowHeight+30, bottom = top+130;
+    const values = s.points.filter(p=>p&&p[0]>=lo&&p[0]<=hi).map(p=>p[1]);
+    let min = values.length?Math.min(...values):0, max = values.length?Math.max(...values):1;
+    const pad = (max-min)*.08 || Math.abs(max)*.08 || 1;
+    min -= pad; max += pad;
+    const color = colors[idx%colors.length];
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillStyle = color;
+    ctx.fillText(s.tag+(s.unit?' · '+s.unit:'')+(values.length?'':' · 此时段无样本'),left,top-12);
+    ctx.font = '12px sans-serif';
+    ctx.fillStyle = '#61798e';
+    for(let j=0;j<=4;j++){
+      const y = top+(bottom-top)*j/4;
+      ctx.strokeStyle='#e3ebf0';
+      ctx.beginPath(); ctx.moveTo(left,y); ctx.lineTo(left+w,y); ctx.stroke();
+      if(values.length) ctx.fillText((max-(max-min)*j/4).toPrecision(4),1,y+4);
+    }
+    const ticks = Math.max(1, Math.floor(w/130));
+    for(let j=0;j<=ticks;j++){
+      const time = new Date((lo+(hi-lo)*j/ticks)*1000);
+      ctx.textAlign = j===0?'left':j===ticks?'right':'center';
+      ctx.fillText(hi-lo>86400?time.toLocaleDateString():time.toLocaleTimeString(),left+w*j/ticks,bottom+19);
+    }
+    ctx.textAlign = 'left';
+    ctx.save();
+    ctx.beginPath(); ctx.rect(left,top,w,bottom-top); ctx.clip();
+    ctx.setLineDash([4,4]); ctx.strokeStyle='#c65c53'; ctx.beginPath();
+    for(const e of data.events){
+      const px = x(e.time_ms/1000);
+      if(px>=left && px<=left+w){ctx.moveTo(px,top);ctx.lineTo(px,bottom)}
+    }
+    ctx.stroke();ctx.setLineDash([]);
+    ctx.strokeStyle = ctx.fillStyle = color;
+    ctx.lineWidth = 2; ctx.beginPath();
+    let started = false;
+    for(const point of s.points){
+      if(!point){started=false;continue}
+      const px = x(point[0]), py = bottom-(point[1]-min)/(max-min)*(bottom-top);
+      if(started) ctx.lineTo(px,py);
+      else{ ctx.moveTo(px,py);ctx.fillRect(px-1.5,py-1.5,3,3);started=true }
+    }
+    ctx.stroke(); ctx.restore();
+  });
+}
+function view(start,span){
+  tip.style.display = 'none';
+  span = Math.min(data.to-data.from,Math.max(data.step_seconds,span));
+  lo = Math.max(data.from,Math.min(data.to-span,start));
+  hi = lo+span;
+  draw();
+}
+canvas.onpointermove = e=>{
+  const x = e.offsetX;
+  if(drag!==null){
+    view(lo-(x-drag)*(hi-lo)/width(),hi-lo);
+    drag = x;
+    return;
+  }
+  if(x<left || x>left+width()){tip.style.display='none';return}
+  const t = lo+(x-left)/width()*(hi-lo), lines = [date(t)];
+  for(const event of data.events){
+    if(Math.abs(event.time_ms/1000-t)<=5*(hi-lo)/width()) lines.push('◆ '+event.label);
+  }
+  data.series.forEach((s,i)=>{
+    if(!visible[i]) return;
+    let nearest = null;
+    for(const p of s.points) if(p && (!nearest || Math.abs(p[0]-t)<Math.abs(nearest[0]-t))) nearest=p;
+    const present = nearest && Math.abs(nearest[0]-t)<=data.step_seconds*.5;
+    lines.push(s.tag+'　'+(present?nearest[1]+' '+s.unit:'无数据'));
+  });
+  tip.textContent = lines.join('\n');
+  tip.style.display = 'block';
+  tip.style.left = Math.max(4,Math.min(innerWidth-tip.offsetWidth-8,e.clientX+15))+'px';
+  tip.style.top = Math.max(4,Math.min(innerHeight-tip.offsetHeight-8,e.clientY+15))+'px';
+};
+canvas.onpointerleave = ()=>{tip.style.display='none'};
+canvas.onpointerdown = e=>{canvas.setPointerCapture(e.pointerId);drag=e.offsetX};
+canvas.onlostpointercapture = ()=>{drag=null};
+canvas.onwheel = e=>{
+  e.preventDefault();
+  const f = Math.max(0,Math.min(1,(e.offsetX-left)/width()));
+  const span = (hi-lo)*(e.deltaY>0?1.25:.8);
+  view(lo+f*(hi-lo-span),span);
+};
+byId('reset').onclick = ()=>view(data.from,data.to-data.from);
+window.onresize = draw;
+draw();
+</script></html>

@@ -1,0 +1,1567 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "SNet offline engineering",
+    "version": "2.0.0",
+    "description": "Engineering endpoints only. Nested vendor formats are opaque. Requires the engineering capability."
+  },
+  "servers": [
+    {
+      "url": "/api/v2/engineering"
+    }
+  ],
+  "security": [
+    {
+      "session": []
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "session": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  },
+  "paths": {
+    "/index": {
+      "get": {
+        "operationId": "engineering_index",
+        "responses": {
+          "200": {
+            "description": "Read-only analysis",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "stations": {
+                      "type": "array"
+                    },
+                    "points": {
+                      "type": "integer"
+                    },
+                    "faceplates": {
+                      "type": "integer"
+                    },
+                    "picture_references": {
+                      "type": "integer"
+                    },
+                    "issues": {
+                      "type": "integer"
+                    },
+                    "warnings": {
+                      "type": "array"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid selection or project data unavailable"
+          },
+          "403": {
+            "description": "Engineering permission required"
+          }
+        }
+      }
+    },
+    "/trace": {
+      "get": {
+        "operationId": "engineering_trace",
+        "parameters": [
+          {
+            "name": "tag",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "station",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 62
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read-only analysis",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tag": {
+                      "type": "string"
+                    },
+                    "points": {
+                      "type": "array"
+                    },
+                    "faceplates": {
+                      "type": "array"
+                    },
+                    "pictures": {
+                      "type": "array"
+                    },
+                    "issues": {
+                      "type": "array"
+                    },
+                    "warnings": {
+                      "type": "array"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid selection or project data unavailable"
+          },
+          "403": {
+            "description": "Engineering permission required"
+          }
+        }
+      }
+    },
+    "/audit": {
+      "get": {
+        "operationId": "engineering_audit",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "pid",
+                "valve",
+                "motor",
+                "hardware",
+                "picture",
+                "apu"
+              ]
+            }
+          },
+          {
+            "name": "station",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 62
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read-only analysis",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string"
+                    },
+                    "targets": {
+                      "type": "integer"
+                    },
+                    "issue_count": {
+                      "type": "integer"
+                    },
+                    "issues": {
+                      "type": "array"
+                    },
+                    "coverage": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid selection or project data unavailable"
+          },
+          "403": {
+            "description": "Engineering permission required"
+          }
+        }
+      }
+    },
+    "/picture-find": {
+      "get": {
+        "operationId": "engineering_picture_find",
+        "parameters": [
+          {
+            "name": "picture",
+            "in": "query",
+            "description": "Exact picture identifier from references. Adds marked SVG text.",
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "station",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 62
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read-only analysis",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tag": {
+                      "type": "string"
+                    },
+                    "references": {
+                      "type": "array"
+                    },
+                    "svg": { "type": "string" },
+                    "coverage": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid selection or project data unavailable"
+          },
+          "403": {
+            "description": "Engineering permission required"
+          }
+        }
+      }
+    },
+    "/project-diff": {
+      "get": {
+        "operationId": "engineering_project_diff",
+        "summary": "Compare the configured baseline with the loaded project",
+        "responses": {
+          "200": {
+            "description": "Compare the configured baseline with the loaded project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid selection or unavailable data"
+          },
+          "403": {
+            "description": "Engineering session required"
+          },
+          "404": {
+            "description": "Required server input not configured"
+          }
+        }
+      }
+    },
+    "/capture-summary": {
+      "get": {
+        "operationId": "engineering_capture_summary",
+        "summary": "Summarize the configured offline capture",
+        "responses": {
+          "200": {
+            "description": "Summarize the configured offline capture",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid selection or unavailable data"
+          },
+          "403": {
+            "description": "Engineering session required"
+          },
+          "404": {
+            "description": "Required server input not configured"
+          }
+        }
+      }
+    },
+    "/project-snapshot": {
+      "post": {
+        "operationId": "engineering_project_snapshot",
+        "summary": "Read operator cache with timestamps and version checks",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "station": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 62
+                  },
+                  "points": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "maxItems": 4096
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Read operator cache with timestamps and version checks",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid selection or unavailable data"
+          },
+          "403": {
+            "description": "Engineering session required"
+          },
+          "404": {
+            "description": "Required server input not configured"
+          }
+        }
+      }
+    },
+    "/history-plot": {
+      "post": {
+        "operationId": "engineering_history_plot",
+        "summary": "Historical series and matching operation markers",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "points"
+                ],
+                "not": {
+                  "required": [
+                    "from",
+                    "last"
+                  ]
+                },
+                "properties": {
+                  "station": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 62
+                  },
+                  "data": {
+                    "type": "string",
+                    "pattern": "^Data[0-9]{2}$"
+                  },
+                  "from": {
+                    "type": "integer",
+                    "format": "int64",
+                    "description": "Unix seconds"
+                  },
+                  "to": {
+                    "type": "integer",
+                    "format": "int64",
+                    "description": "Unix seconds"
+                  },
+                  "last": {
+                    "type": "string",
+                    "pattern": "^[0-9]+[smhd]$"
+                  },
+                  "points": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "minItems": 1,
+                    "maxItems": 32
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Historical series and matching operation markers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid selection or unavailable data"
+          },
+          "403": {
+            "description": "Engineering session required"
+          },
+          "404": {
+            "description": "Required server input not configured"
+          }
+        }
+      }
+    },
+    "/pid-analysis": {
+      "post": {
+        "operationId": "engineering_pid_analysis",
+        "summary": "PID measurements and operating mode over at most 24 hours",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "tag"
+                ],
+                "not": {
+                  "required": [
+                    "from",
+                    "last"
+                  ]
+                },
+                "properties": {
+                  "station": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 62
+                  },
+                  "data": {
+                    "type": "string",
+                    "pattern": "^Data[0-9]{2}$"
+                  },
+                  "from": {
+                    "type": "integer",
+                    "format": "int64",
+                    "description": "Unix seconds"
+                  },
+                  "to": {
+                    "type": "integer",
+                    "format": "int64",
+                    "description": "Unix seconds"
+                  },
+                  "last": {
+                    "type": "string",
+                    "pattern": "^[0-9]+[smhd]$"
+                  },
+                  "tag": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "PID measurements and operating mode over at most 24 hours",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid selection or unavailable data"
+          },
+          "403": {
+            "description": "Engineering session required"
+          },
+          "404": {
+            "description": "Required server input not configured"
+          }
+        }
+      }
+    },
+    "/motor-diagnosis": {
+      "post": {
+        "operationId": "engineering_motor_diagnosis",
+        "summary": "Start, stop, fault and feedback evidence over at most 24 hours",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "tag"
+                ],
+                "not": {
+                  "required": [
+                    "from",
+                    "last"
+                  ]
+                },
+                "properties": {
+                  "station": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 62
+                  },
+                  "data": {
+                    "type": "string",
+                    "pattern": "^Data[0-9]{2}$"
+                  },
+                  "from": {
+                    "type": "integer",
+                    "format": "int64",
+                    "description": "Unix seconds"
+                  },
+                  "to": {
+                    "type": "integer",
+                    "format": "int64",
+                    "description": "Unix seconds"
+                  },
+                  "last": {
+                    "type": "string",
+                    "pattern": "^[0-9]+[smhd]$"
+                  },
+                  "tag": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "use_capture": {
+                    "type": "boolean",
+                    "default": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Start, stop, fault and feedback evidence over at most 24 hours",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid selection or unavailable data"
+          },
+          "403": {
+            "description": "Engineering session required"
+          },
+          "404": {
+            "description": "Required server input not configured"
+          }
+        }
+      }
+    },
+    "/history-analysis": {
+      "post": {
+        "operationId": "engineering_history_analysis",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "mode"
+                ],
+                "anyOf": [
+                  {
+                    "required": [
+                      "points"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "module"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "analyze",
+                      "quality",
+                      "compare"
+                    ]
+                  },
+                  "points": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1
+                  },
+                  "station": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 62
+                  },
+                  "module": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  },
+                  "data": {
+                    "type": "string",
+                    "pattern": "^Data[0-9]{2}$"
+                  },
+                  "from": {
+                    "type": "integer",
+                    "description": "Unix seconds"
+                  },
+                  "to": {
+                    "type": "integer",
+                    "description": "Unix seconds, inclusive"
+                  },
+                  "last": {
+                    "type": "string",
+                    "pattern": "^[0-9]+[smhd]$"
+                  },
+                  "days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 366
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Read-only analysis",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "type": "string"
+                    },
+                    "from": {
+                      "type": "integer"
+                    },
+                    "to": {
+                      "type": "integer"
+                    },
+                    "points": {
+                      "type": "array"
+                    },
+                    "unreturned_points": {
+                      "type": "array"
+                    },
+                    "skipped": {
+                      "type": "array"
+                    },
+                    "simultaneous_quality_changes": {
+                      "type": "array"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid selection or project data unavailable"
+          },
+          "403": {
+            "description": "Engineering permission required"
+          }
+        }
+      }
+    },
+    "/projects": {
+      "get": {
+        "operationId": "engineering_projects",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "revision": {
+                      "type": "integer"
+                    },
+                    "comment": {
+                      "type": "string"
+                    },
+                    "stations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "revision",
+                    "stations"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable"
+          }
+        }
+      }
+    },
+    "/checks": {
+      "get": {
+        "operationId": "engineering_checks",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "checks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "required": [
+                    "checks"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable"
+          }
+        }
+      }
+    },
+    "/points": {
+      "get": {
+        "operationId": "engineering_points",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "groups": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "data_directory": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "rows",
+                    "groups",
+                    "data_directory"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable"
+          }
+        }
+      }
+    },
+    "/hardware": {
+      "get": {
+        "operationId": "engineering_hardware",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable"
+          }
+        }
+      }
+    },
+    "/pictures": {
+      "get": {
+        "operationId": "engineering_pictures",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "string"
+                    },
+                    "snapshot": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "snapshot"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable"
+          }
+        }
+      }
+    },
+    "/history": {
+      "get": {
+        "operationId": "engineering_history",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "string"
+                    },
+                    "catalog": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "view": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "catalog",
+                    "view"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable"
+          }
+        }
+      }
+    },
+    "/programs": {
+      "get": {
+        "operationId": "engineering_programs",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "datasets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "required": [
+                    "datasets"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable"
+          }
+        }
+      }
+    },
+    "/fbd": {
+      "get": {
+        "operationId": "engineering_fbd",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "pou": {
+                      "type": "object"
+                    },
+                    "scene": {
+                      "type": "object"
+                    },
+                    "facts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "required": [
+                    "pou",
+                    "scene",
+                    "facts"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable"
+          }
+        },
+        "parameters": [
+          {
+            "name": "station",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pou",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/simulation": {
+      "post": {
+        "operationId": "engineering_simulation",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "columns": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "required": [
+                    "columns",
+                    "rows"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "station": {
+                    "type": "string"
+                  },
+                  "form": {
+                    "type": "object",
+                    "properties": {
+                      "seconds": {
+                        "type": "string"
+                      },
+                      "every": {
+                        "type": "string"
+                      },
+                      "sets": {
+                        "type": "string"
+                      },
+                      "ats": {
+                        "type": "string"
+                      },
+                      "watches": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "station",
+                  "form"
+                ]
+              },
+              "example": {
+                "station": "Data01",
+                "form": {
+                  "seconds": "10",
+                  "every": "1s",
+                  "sets": "DEMO=1",
+                  "ats": "2s:DEMO=0",
+                  "watches": "DEMO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/preview": {
+      "post": {
+        "operationId": "engineering_preview",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "preview_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "export_enabled": {
+                      "type": "boolean"
+                    },
+                    "report": {},
+                    "verified_against_vendor": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "preview_id",
+                    "export_enabled",
+                    "report",
+                    "verified_against_vendor"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "steps"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "batch"
+                      },
+                      "old_tags": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "steps": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 32,
+                        "items": {
+                          "$ref": "#/paths/~1preview/post/requestBody/content/application~1json/schema",
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "points",
+                                "program",
+                                "structure",
+                                "pictures",
+                                "hardware",
+                                "history"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "new"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "comment": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "station"
+                      },
+                      "action": {
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "action"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "points"
+                      },
+                      "station": {
+                        "type": "string"
+                      },
+                      "spec": {
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "station",
+                      "spec"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "hardware"
+                      },
+                      "station": {
+                        "type": "string"
+                      },
+                      "ops": {
+                        "type": "array",
+                        "items": {
+                          "type": "object"
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "station",
+                      "ops"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "pictures"
+                      },
+                      "ops": {
+                        "type": "array",
+                        "items": {
+                          "type": "object"
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "ops"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "history"
+                      },
+                      "steps": {
+                        "type": "array",
+                        "items": {
+                          "type": "object"
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "steps"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "program"
+                      },
+                      "station": {
+                        "type": "string"
+                      },
+                      "spec": {
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "station",
+                      "spec"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "structure"
+                      },
+                      "station": {
+                        "type": "string"
+                      },
+                      "spec": {
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "station",
+                      "spec"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "examples": {
+                "batch": {
+                  "value": {
+                    "kind": "batch",
+                    "steps": [
+                      {
+                        "kind": "points",
+                        "station": "Data01",
+                        "spec": {
+                          "set_points": [
+                            {
+                              "tag": "LV01",
+                              "rename": "LV02"
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "kind": "pictures",
+                        "ops": [
+                          {
+                            "op": "set_link",
+                            "picture": "Main",
+                            "object": 42,
+                            "prop": 120,
+                            "expression": "LV02.AV"
+                          },
+                          {
+                            "op": "set_popup_target",
+                            "picture": "Main",
+                            "object": 42,
+                            "event": "left_down",
+                            "from": "Old",
+                            "target": "New"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "new": {
+                  "value": {
+                    "kind": "new",
+                    "name": "Demo"
+                  }
+                },
+                "station": {
+                  "value": {
+                    "kind": "station",
+                    "action": {
+                      "rename_project": {
+                        "name": "Copy"
+                      }
+                    }
+                  }
+                },
+                "points": {
+                  "value": {
+                    "kind": "points",
+                    "station": "Data01",
+                    "spec": {
+                      "add_groups": [
+                        "Test"
+                      ]
+                    }
+                  }
+                },
+                "hardware": {
+                  "value": {
+                    "kind": "hardware",
+                    "station": "Data01",
+                    "ops": [
+                      {
+                        "op": "change_board",
+                        "slot": 2,
+                        "board_type": 1
+                      }
+                    ]
+                  }
+                },
+                "program": {
+                  "value": {
+                    "kind": "program",
+                    "station": "Data01",
+                    "spec": {
+                      "pou": "Demo",
+                      "ops": [
+                        {
+                          "op": "set_input",
+                          "block": 1,
+                          "pin": 2,
+                          "value": 1
+                        }
+                      ]
+                    }
+                  }
+                },
+                "structure": {
+                  "value": {
+                    "kind": "structure",
+                    "station": "Data01",
+                    "spec": {
+                      "ops": [
+                        {
+                          "op": "rename_pou",
+                          "from": "A",
+                          "to": "B"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "history": {
+                  "value": {
+                    "kind": "history",
+                    "steps": [
+                      {
+                        "hdb": {
+                          "op": "add_period",
+                          "seconds": 30
+                        }
+                      }
+                    ]
+                  }
+                },
+                "pictures": {
+                  "value": {
+                    "kind": "pictures",
+                    "ops": [
+                      {
+                        "add_group": {
+                          "parent": "Root",
+                          "name": "Group"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/copies": {
+      "post": {
+        "operationId": "engineering_copies",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "copy_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "report": {},
+                    "verified_against_vendor": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "copy_id",
+                    "report",
+                    "verified_against_vendor"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "preview_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "confirm": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "preview_id",
+                  "confirm"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

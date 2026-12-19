@@ -1,0 +1,17 @@
+[package]
+name = "snet-engineering"
+description = "Offline project inspection, simulation and copy editing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+aho-corasick.workspace = true
+encoding_rs.workspace = true
+snet-apu.workspace = true
+snet-protocol.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+uuid.workspace = true

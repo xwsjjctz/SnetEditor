@@ -1,0 +1,37 @@
+[package]
+name = "snet-protocol"
+description = "Pure-Rust parser for the UWin SNet wire format"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+# Optional FFI adapter around the vendor BlackBox encryption (32-bit Windows only).
+# Production decoding never loads it; the pure-Rust path is the default.
+vendor-blackbox = []
+# Opt-in: build the example that can construct and send an SNet write
+# datagram. The default build (and `cargo build --examples`) never includes a
+# socket-bearing write tool.
+sf-write = []
+
+[[example]]
+name = "snet_ao_write_example"
+required-features = ["sf-write"]
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+schemars.workspace = true
+ring.workspace = true
+encoding_rs.workspace = true
+aes.workspace = true
+twofish.workspace = true
+# Register-1 remapping reads UTF-8 CSV/JSON mapping tables.
+csv.workspace = true
+# Staging directory names for offline project rewrites.
+uuid.workspace = true
+
+[dev-dependencies]
+pretty_assertions.workspace = true

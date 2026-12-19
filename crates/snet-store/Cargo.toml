@@ -1,0 +1,19 @@
+[package]
+name = "snet-store"
+description = "SQLite persistence for decoded UWin SNet points, physical I/O and controller state"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+snet-protocol.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+
+[dev-dependencies]
+uuid.workspace = true
+tokio.workspace = true
