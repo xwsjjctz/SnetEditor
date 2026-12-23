@@ -127,6 +127,17 @@ pub enum PicOp {
         width: Option<f64>,
         height: Option<f64>,
     },
+    /// Replace a static gallery body, keeping the target identity, tooltip and events.
+    ReplaceAppearance {
+        picture: String,
+        object: u32,
+        from_id: u32,
+        #[serde(default)]
+        dx: f64,
+        #[serde(default)]
+        dy: f64,
+        behind: Option<u32>,
+    },
     /// Remove the dynamic link of one property (the object falls back to its static value).
     ClearLink {
         picture: String,
@@ -379,6 +390,14 @@ pub fn apply_pic_op(project: &mut PictureProject, op: &PicOp) -> Result<(String,
             })?;
             (format!("cloned {from_id} as {new_id}"), report.warnings)
         }
+        PicOp::ReplaceAppearance {
+            picture,
+            object,
+            from_id,
+            dx,
+            dy,
+            behind,
+        } => layout::replace_appearance(project, picture, *object, *from_id, *dx, *dy, *behind)?,
         PicOp::ClearLink {
             picture,
             object,
@@ -399,14 +418,18 @@ pub fn apply_pic_op(project: &mut PictureProject, op: &PicOp) -> Result<(String,
         }
         PicOp::DeleteObject { picture, object } => {
             let mut removed = 0usize;
+            let mut records = 0usize;
             let report = project.edit(picture, |doc, dtx, _alloc| {
                 let id = resolve_object(doc, object)?;
                 let (ids, report) = delete_object(doc, id)?;
                 removed = ids.len();
-                remove_widget_records(dtx, &ids);
+                records = remove_widget_records(dtx, &ids);
                 Ok(report)
             })?;
-            (format!("{removed} object(s) deleted"), report.warnings)
+            (
+                format!("{removed} object(s) deleted, {records} .dtx record(s) removed"),
+                report.warnings,
+            )
         }
         PicOp::ClearEvents { picture, object } => {
             let mut dropped = 0usize;

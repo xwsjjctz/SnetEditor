@@ -851,6 +851,10 @@ pub enum SnetPicCommand {
     /// Other object-level ops: `object` is an instance id or a 屏显名称 (7:191).
     /// {"op":"set_link","picture":"P","object":101,"prop":10256,"expression":"TAG_A.AV"},
     /// {"op":"clear_link","picture":"P","object":"name","prop":10257},
+    /// {"op":"delete_object","picture":"P","object":101} removes the subtree and its .dtx records.
+    /// {"op":"replace_appearance","picture":"P","object":101,"from_id":102,"dx":0,"dy":0,"behind":103}
+    /// copies a static sibling gallery at the target origin plus optional offsets, retaining
+    /// target identity, tooltip and events. Optional behind places it just below a sibling.
     /// {"op":"clear_events","picture":"P","object":101},
     /// {"op":"set_value","picture":"P","object":101,"prop":100,"value":"切除"},
     /// {"op":"clone_object","picture":"P",["from_picture":"Q",]"from_id":101,

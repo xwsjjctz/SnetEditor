@@ -126,6 +126,8 @@ if ($p.patterns.Count -gt 0) { & $snet pic bindings CS01 --pattern $p.patterns[0
 ]}
 ```
 
+- 换静态外壳：`{"op":"replace_appearance","picture":"P_MAIN","object":101,"from_id":102,"dx":0,"dy":0,"behind":103}`。101 和 102 必须是同父级的图库实例（103 类）。取 102 的尺寸和图形，左上角对齐 101 原位置再偏移（默认零），保留 101 的 ID、名称、提示（含 7:193 链接）和根事件，子图元重新编号。可选 `behind` 将外壳排在同级状态图元之前，省略则保留原层次。拒绝源事件、动态子图元、控件、图库参数和其他动态链接。另用 `move_object` 对齐独立的状态、文字和模式层。
+- `{"op":"delete_object","picture":"P_MAIN","object":104}` 连子树及其特殊控件的 DTX 记录一起删除，结果分别列出数量。先确认不是状态或点击层，核对副本的事件目标和剩余绑定。
 - `clone_object` 复制子对象、链接和事件，结果行 `cloned 101 as 201` 给出新 ID（子对象用紧邻的后续 ID）；可加 `from_picture` 跨画面、`parent` 指定父级、`width/height` 改尺寸。新链接和新动作不会自动生成，克隆后另用 `set_link`/`set_event_target` 修改。`104` 特殊控件只支持同画面克隆，跨画面克隆请由用户在画面编辑器处理。
 - `set_event_target` 的 `event` 可用 `left_down`、`left_click` 等名称或原事件号；只改写所选对象、指定事件下的数值赋值动作，不支持对话框动作。改打开画面动作用 `set_popup_target`（`picture`、数字 `object`、`event`、`from` 旧目标、`target` 已存在的新目标）。
 - 画面级增删改名、复制移动、画面组和启动画面也在 `pic edit` 的 `ops`：`new_picture`（`name`、`kind: popup|main`、`width`、`height`，可选 `group/position/background/comment`）、`delete_picture`、`rename_picture`、`copy_picture`、`move_picture`、`add_group`/`delete_group`/`rename_group`、`set_startup`、`set_order`。

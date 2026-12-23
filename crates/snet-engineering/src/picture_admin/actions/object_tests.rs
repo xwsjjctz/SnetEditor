@@ -210,6 +210,98 @@ fn valid_rect() -> ShapeSpec {
 }
 
 #[test]
+fn replace_appearance_preserves_target_and_rejects_dynamic_bodies() {
+    let (root, mut project) = open_project("body");
+    setup_composite(&mut project, 2000, 2001);
+    setup_rect(&mut project, 3000, 0., 0., 10., 10.);
+    setup_rect(&mut project, 4000, 100., 200., 20., 20.);
+    project
+        .edit("Seed", |doc, _, _| {
+            for id in [2000, 4000] {
+                let path = find_path(&doc.picture, id).unwrap();
+                object_at_mut(&mut doc.picture, &path).unwrap().kind = 103;
+                set_link(
+                    doc,
+                    id,
+                    193,
+                    &Link {
+                        expression: format!("T{id}.AV"),
+                        rule: LinkRule::Direct,
+                        source_type: 0,
+                        script_type: ScriptType::SinglePoint,
+                    },
+                    Some(PropValue::Text(format!("Tip{id}"))),
+                )?;
+            }
+            set_events(
+                doc,
+                4000,
+                &[build::left_down(vec![build::open_picture("Seed")])],
+            )?;
+            Ok(EditReport::default())
+        })
+        .unwrap();
+    let op: PicOp = serde_json::from_str(
+        r#"{"op":"replace_appearance","picture":"Seed","object":4000,"from_id":2000,"dx":5,"behind":3000}"#
+    ).unwrap();
+    let old = project.picture("Seed").unwrap().doc.picture.clone();
+    apply_pic_op(&mut project, &op).unwrap();
+    project.save_to(&root.out(), true).unwrap();
+    let mut copy = PictureProject::open(root.out()).unwrap();
+    inspect(&mut copy, |pic| {
+        let children = &pic.roots[0].children[0].children;
+        let before = &old.roots[0].children[0].children;
+        assert_eq!(children[0], before[0]);
+        assert_eq!(children[2], before[1]);
+        let body = &children[1];
+        assert_eq!(body.instance_id(), Some(4000));
+        assert_eq!(body.events, before[2].events);
+        assert_eq!(body.prop(193), before[2].prop(193));
+        assert_eq!(body.number(3), Some(100.));
+        assert_eq!(body.children[0].number(1), Some(115.));
+        assert_eq!(body.children[0].number(2), Some(210.));
+        assert_eq!(body.children[0].number(194), Some(4000.));
+        assert!(body.children[0].instance_id().unwrap() > 4000);
+    });
+    attach_link_and_events(&mut project, 2001);
+    let snapshot = project.picture("Seed").unwrap().doc.clone();
+    assert!(apply_pic_op(&mut project, &op).is_err());
+    assert_eq!(project.picture("Seed").unwrap().doc, snapshot);
+}
+
+#[test]
+fn delete_object_removes_only_its_widget_record() {
+    use snet_protocol::picture_edit::DtxRecord;
+    let (root, mut project) = open_project("delete-widget");
+    for id in [2000, 3000] {
+        setup_rect(&mut project, id, 10., 10., 20., 20.);
+        project
+            .edit("Seed", |doc, dtx, _| {
+                let path = find_path(&doc.picture, id).unwrap();
+                object_at_mut(&mut doc.picture, &path).unwrap().kind = 104;
+                dtx.records.push(DtxRecord {
+                    id,
+                    body: vec![0; 20],
+                });
+                Ok(EditReport::default())
+            })
+            .unwrap();
+    }
+    let op =
+        serde_json::from_str(r#"{"op":"delete_object","picture":"Seed","object":2000}"#).unwrap();
+    assert!(apply_pic_op(&mut project, &op)
+        .unwrap()
+        .0
+        .contains("1 .dtx"));
+    project.save_to(&root.out(), true).unwrap();
+    let mut copy = PictureProject::open(root.out()).unwrap();
+    let slot = copy.picture("Seed").unwrap();
+    assert!(find_path(&slot.doc.picture, 2000).is_none());
+    assert!(slot.dtx.get(2000).is_none());
+    assert_eq!(slot.dtx.get(3000).unwrap().body, vec![0; 20]);
+}
+
+#[test]
 fn move_object_moves_geometry_and_keeps_links_events() {
     let (_root, mut project) = open_project("move_one");
     setup_rect(&mut project, 2000, 10.0, 20.0, 30.0, 40.0);

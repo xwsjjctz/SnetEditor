@@ -118,6 +118,91 @@ pub(crate) fn validate_moves(picture: &Picture, moves: &[(u32, f64, f64)]) -> Re
     Ok(())
 }
 
+// Only the root tooltip may be dynamic. In particular, never transplant
+// another device's status links or silently discard nested click actions.
+fn check_body(node: &PictureObject, root: bool, target: bool) -> Result<()> {
+    ensure!(
+        !matches!(node.kind, 101 | 104 | 200 | 201 | 1001)
+            && (root && target || node.events.is_empty())
+            && node.props.iter().all(|p| p.class != 9
+                && (p.links.is_empty() || root && p.class == 7 && p.id == 193)),
+        "replace_appearance requires static graphics without controls, parameters or dynamic children"
+    );
+    for child in &node.children {
+        check_body(child, false, target)?;
+    }
+    Ok(())
+}
+
+pub(super) fn replace_appearance(
+    project: &mut PictureProject,
+    picture: &str,
+    id: u32,
+    from: u32,
+    dx: f64,
+    dy: f64,
+    behind: Option<u32>,
+) -> Result<(String, Vec<String>)> {
+    use snet_protocol::picture_edit::{clone_with_new_ids, object_at_mut, reorder};
+
+    let pic = &project.picture(picture)?.doc.picture;
+    let path = unique_object_path(pic, id)?;
+    let (index, parent) = path.split_last().ok_or_else(|| anyhow!("missing target"))?;
+    let sibling = |other| -> Result<Vec<usize>> {
+        let p = unique_object_path(pic, other)?;
+        ensure!(
+            other != id && !parent.is_empty() && p.split_last().map(|(_, a)| a) == Some(parent),
+            "object {other} must be a distinct sibling of {id}"
+        );
+        Ok(p)
+    };
+    let src = sibling(from)?;
+    let layer = behind.map(sibling).transpose()?;
+    for p in [&src, &path] {
+        let node = object_at(pic, p).ok_or_else(|| anyhow!("missing gallery"))?;
+        ensure!(
+            node.kind == 103,
+            "replace_appearance needs two galleries (103)"
+        );
+        check_body(node, true, p == &path)?;
+    }
+    let start = effective_geometry(pic, &src).ok_or_else(|| anyhow!("missing source geometry"))?;
+    let end = effective_geometry(pic, &path).ok_or_else(|| anyhow!("missing target geometry"))?;
+    let (tx, ty) = (end[0] - start[0] + dx, end[1] - start[1] + dy);
+    validate_moves(pic, &[(from, tx, ty)])?;
+
+    let report = project.edit(picture, |doc, _, alloc| {
+        alloc.observe_picture(&doc.picture);
+        edit_atomically(doc, |doc| {
+            let source = object_at(&doc.picture, &src).unwrap();
+            let mut body = source.clone();
+            for child in &mut body.children {
+                *child = clone_with_new_ids(child, id, alloc).0;
+            }
+            let target = object_at_mut(&mut doc.picture, &path).unwrap();
+            let identity = |p: &PictureProp| p.class == 7 && matches!(p.id, 191..=194);
+            body.props.retain(|p| !identity(p));
+            body.props
+                .extend(target.props.iter().filter(|p| identity(p)).cloned());
+            body.props.sort_by_key(|p| (p.class, p.id));
+            body.events.clone_from(&target.events);
+            *target = body;
+            let report = move_object(doc, id, tx, ty)?;
+            if let Some(anchor) = &layer {
+                let at = anchor[parent.len()];
+                let delta = at as i32 - *index as i32 - i32::from(*index < at);
+                reorder(doc, id, delta)?;
+            }
+            Ok(report)
+        })
+        .map_err(|e| protocol_error(e.to_string()))
+    })?;
+    Ok((
+        format!("replaced appearance of {id} from {from}"),
+        report.warnings,
+    ))
+}
+
 pub(super) fn translate(
     project: &mut PictureProject,
     picture: &str,

@@ -55,6 +55,7 @@ $env:SNET_BIN = $snet
 - 本技能不提供控制器写操作，不操作厂商 GUI。现场接收前 `ipconfig` 核对 `--interface-address`，检查 UDP 46286 占用；地址不匹配可能报 10049，`snet web` 独占时再次绑定可能报 10048。不得为排查、换名或更新程序擅自结束进程。
 - 只要方案就停在建议：`pic layout` 给出待核对的 `spec`，`pic template plan` 不是可执行编辑命令，`pic preview` 不是实测。`process knowledge` 不会自动学到工艺事实，用户未确认的候选不得写成已确认记录。
 - 实际修改须用户明确要求。确认源和目标、影响范围、备份位置与回滚；算法相关改动先按[回归流程](references/regression.md)固定可信基线，不能用改后结果覆盖旧预期。I/O 重映射先读[站号和前置校验](../../../docs/io-remap.md)。
+- 画面换外观：`pic edit` 的 `replace_appearance` 只换同父级静态图库图元，保留目标提示和事件；`delete_object` 删除子树及对应 DTX 记录，结果另列删除记录数。先区分外壳、动画和状态/点击层，详见[画面操作](references/pictures.md)。
 - 先备份或核对批处理备份方案，预览后只用 `--to` 写独立新副本，不改原工程。源发生变化就重新预览。按[副本验收](references/validation.md)检查实际差异、相关 `.hash` 和 `rdb/*_c.db` CRC32、自动验证和跳过项；失败的副本只供诊断。画面与未核对的库级操作保留 `verified_against_vendor: false`，只用于实验副本。
 - 交付说明已验证与待验证内容、备份和回滚方式；对照[副本清单](../../../docs/offline-save-validation.md)。编译、存盘、换名与下装由用户或现场人员完成。换回原名前确认运行环境已停止；目录占用时保留副本并询问。
 
